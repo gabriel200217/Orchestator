@@ -23,14 +23,14 @@ orchestator/                      (workspace Cargo + pnpm)
                 VcsProvider, Clock, EventBus
       services/ ProjectService, SessionService, ActivityTracker, ProgressService
       registry  AgentRegistry (id -> Arc<dyn AgentAdapter>)
-    adapter-sqlite/       repos con rusqlite + migraciones (refinery). DB en %APPDATA%/orchestator
+    adapter-sqlite/       repos con rusqlite + migraciones propias (PRAGMA user_version). DB en %APPDATA%/orchestator
     adapter-pty/          portable-pty (ConPTY en Windows)
     adapter-git/          gix/git2: commits, archivos y líneas +/- desde una fecha
     agent-claude-code/    AgentAdapter + TelemetrySource (tail de JSONL con `notify`)
     agent-generic/        cualquier comando; solo mide el tiempo
   app/
     src-tauri/            raíz de composición: conecta los adaptadores y expone comandos/Channels de Tauri
-    ui/                   React + Vite + TS, xterm.js (+ fit addon), TanStack Query, Recharts
+    src/                  UI: React + Vite + TS (layout estándar Tauri: app/package.json + app/src), xterm.js (+ fit addon), TanStack Query, Recharts
 ```
 
 **Regla de dependencias:** `core` no depende de nadie. Cada adaptador depende solo de `core`. `src-tauri` es el único que conoce a todos. Añadir un agente o una fuente de métricas consiste en crear un crate nuevo que implementa un trait y registrarlo en la raíz de composición, sin editar `core`.
