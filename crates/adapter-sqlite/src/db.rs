@@ -5,7 +5,10 @@ use orchestator_core::{CoreError, CoreResult};
 use rusqlite::Connection;
 
 /// Migraciones en orden. El índice + 1 es el `user_version` resultante.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_projects.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/001_projects.sql"),
+    include_str!("../migrations/002_sessions.sql"),
+];
 
 pub struct Db {
     conn: Mutex<Connection>,

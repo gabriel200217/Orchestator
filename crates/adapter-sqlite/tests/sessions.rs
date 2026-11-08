@@ -1,0 +1,137 @@
+use std::sync::Arc;
+
+use chrono::{DateTime, Duration, TimeZone, Utc};
+use orchestator_core::CoreError;
+use orchestator_core::domain::{
+    ActivitySegment, NewProject, Project, ProjectId, Session, TimeTotals,
+};
+use orchestator_core::ports::{ProjectRepo, SessionRepo};
+use orchestator_sqlite::{Db, SqliteProjectRepo, SqliteSessionRepo};
+
+fn t(secs: i64) -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 11, 8, 9, 0, 0).unwrap() + Duration::seconds(secs)
+}
+
+fn setup() -> (SqliteSessionRepo, Project) {
+    let db: Arc<Db> = Db::open_in_memory().unwrap();
+    let project = Project::create(
+        NewProject {
+            name: "Demo".into(),
+            path: std::env::temp_dir(),
+            default_agent: "shell".into(),
+            tags: vec![],
+        },
+        t(0),
+    )
+    .unwrap();
+    SqliteProjectRepo::new(db.clone()).insert(&project).unwrap();
+    (SqliteSessionRepo::new(db), project)
+}
+
+fn session(p: &Project, start: i64, total: i64, active: i64) -> Session {
+    let mut s = Session::start(p.id, "shell".into(), t(start));
+    s.total_secs = total;
+    s.active_secs = active;
+    s
+}
+
+#[test]
+fn insert_update_and_list_newest_first() {
+    let (repo, p) = setup();
+    let a = session(&p, 0, 0, 0);
+    let mut b = session(&p, 100, 0, 0);
+    repo.insert(&a).unwrap();
+    repo.insert(&b).unwrap();
+    b.ended_at = Some(t(160));
+    b.total_secs = 60;
+    b.active_secs = 20;
+    b.exit_code = Some(0);
+    repo.update(&b).unwrap();
+
+    let list = repo.list_by_project(&p.id, 10).unwrap();
+    assert_eq!(list, vec![b.clone(), a]);
+    assert_eq!(repo.list_by_project(&p.id, 1).unwrap(), vec![b]);
+}
+
+#[test]
+fn update_unknown_is_not_found() {
+    let (repo, p) = setup();
+    assert!(matches!(
+        repo.update(&session(&p, 0, 0, 0)),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn unknown_project_violates_foreign_key() {
+    let (repo, _) = setup();
+    let orphan = Session::start(ProjectId::new(), "shell".into(), t(0));
+    assert!(matches!(repo.insert(&orphan), Err(CoreError::Storage(_))));
+}
+
+#[test]
+fn replace_segments_overwrites() {
+    let (repo, p) = setup();
+    let s = session(&p, 0, 0, 0);
+    repo.insert(&s).unwrap();
+    repo.replace_segments(
+        &s.id,
+        &[ActivitySegment {
+            start: t(0),
+            end: t(10),
+        }],
+    )
+    .unwrap();
+    let new = [
+        ActivitySegment {
+            start: t(0),
+            end: t(20),
+        },
+        ActivitySegment {
+            start: t(400),
+            end: t(430),
+        },
+    ];
+    repo.replace_segments(&s.id, &new).unwrap();
+    assert_eq!(repo.segments(&s.id).unwrap(), new.to_vec());
+}
+
+#[test]
+fn time_totals_respects_since() {
+    let (repo, p) = setup();
+    repo.insert(&session(&p, 0, 100, 40)).unwrap();
+    repo.insert(&session(&p, 1000, 50, 10)).unwrap();
+    assert_eq!(
+        repo.time_totals(&p.id, t(0)).unwrap(),
+        TimeTotals {
+            total_secs: 150,
+            active_secs: 50,
+            sessions: 2
+        }
+    );
+    assert_eq!(
+        repo.time_totals(&p.id, t(500)).unwrap(),
+        TimeTotals {
+            total_secs: 50,
+            active_secs: 10,
+            sessions: 1
+        }
+    );
+    assert_eq!(
+        repo.time_totals(&ProjectId::new(), t(0)).unwrap(),
+        TimeTotals::default()
+    );
+}
+
+#[test]
+fn close_dangling_uses_total_secs() {
+    let (repo, p) = setup();
+    let s = session(&p, 0, 90, 30);
+    repo.insert(&s).unwrap();
+    assert_eq!(repo.close_dangling().unwrap(), 1);
+    assert_eq!(
+        repo.list_by_project(&p.id, 1).unwrap()[0].ended_at,
+        Some(t(90))
+    );
+    assert_eq!(repo.close_dangling().unwrap(), 0);
+}
