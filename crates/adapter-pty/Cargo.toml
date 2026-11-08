@@ -1,0 +1,9 @@
+[package]
+name = "orchestator-pty"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+orchestator-core.workspace = true
+portable-pty.workspace = true
