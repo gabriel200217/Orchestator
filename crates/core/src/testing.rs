@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use chrono::{DateTime, Duration, Utc};
 
 use crate::domain::{Project, ProjectId};
-use crate::ports::{Clock, ProjectRepo};
+use crate::ports::{AgentAdapter, Clock, CommandSpec, ProjectRepo};
 use crate::{CoreError, CoreResult};
 
 pub struct FakeClock {
@@ -59,5 +59,34 @@ impl ProjectRepo for InMemoryProjectRepo {
             .collect();
         out.sort_by_key(|p| p.name.to_lowercase());
         Ok(out)
+    }
+}
+
+/// Agente que devuelve siempre `program` sin tocar el sistema de archivos.
+pub struct StaticAgent {
+    pub id: String,
+    pub program: String,
+}
+
+impl StaticAgent {
+    pub fn new(id: &str, program: &str) -> Self {
+        Self { id: id.into(), program: program.into() }
+    }
+}
+
+impl AgentAdapter for StaticAgent {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn name(&self) -> &str {
+        &self.id
+    }
+    fn command(&self, project: &Project) -> CoreResult<CommandSpec> {
+        Ok(CommandSpec {
+            program: self.program.clone(),
+            args: vec![],
+            cwd: project.path.clone(),
+            env: vec![],
+        })
     }
 }

@@ -2,6 +2,7 @@
 pub mod domain;
 pub mod error;
 pub mod ports;
+pub mod registry;
 pub mod services;
 
 #[cfg(any(test, feature = "testing"))]
