@@ -1,0 +1,444 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, Weak};
+
+use chrono::{DateTime, Duration, Utc};
+
+use crate::domain::{ProjectId, Session, SessionId, TimeTotals};
+use crate::ports::{Clock, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, SessionRepo};
+use crate::registry::AgentRegistry;
+use crate::services::ActivityTracker;
+use crate::{CoreError, CoreResult};
+
+pub struct SessionDeps {
+    pub projects: Arc<dyn ProjectRepo>,
+    pub sessions: Arc<dyn SessionRepo>,
+    pub agents: Arc<AgentRegistry>,
+    pub pty: Arc<dyn PtySpawner>,
+    pub clock: Arc<dyn Clock>,
+    pub idle: Duration,
+}
+
+struct LiveSession {
+    session: Session,
+    handle: Box<dyn PtyHandle>,
+    tracker: Arc<Mutex<ActivityTracker>>,
+}
+
+/// Orquesta sesiones de agente: lanza el PTY, mide actividad y persiste.
+/// Orden de locks: `live` → `tracker`. Nunca al revés.
+pub struct SessionService {
+    deps: SessionDeps,
+    live: Mutex<HashMap<SessionId, LiveSession>>,
+}
+
+impl SessionService {
+    pub fn new(deps: SessionDeps) -> Arc<Self> {
+        Arc::new(Self {
+            deps,
+            live: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn start(
+        self: &Arc<Self>,
+        project_id: &ProjectId,
+        agent_id: Option<&str>,
+        size: PtySize,
+        sink: Arc<dyn OutputSink>,
+    ) -> CoreResult<Session> {
+        let project = self
+            .deps
+            .projects
+            .get(project_id)?
+            .ok_or_else(|| CoreError::NotFound(format!("proyecto {project_id}")))?;
+        if project.archived {
+            return Err(CoreError::Validation(format!(
+                "el proyecto '{}' está archivado",
+                project.name
+            )));
+        }
+        let agent_id = agent_id.unwrap_or(project.default_agent.as_str());
+        let agent = self
+            .deps
+            .agents
+            .get(agent_id)
+            .ok_or_else(|| CoreError::Agent(format!("agente desconocido '{agent_id}'")))?;
+        let spec = agent.command(&project)?;
+
+        let now = self.deps.clock.now();
+        let session = Session::start(project.id, agent.id().to_string(), now);
+        let tracker = Arc::new(Mutex::new(ActivityTracker::new(self.deps.idle)));
+        tracker.lock().unwrap().record(now);
+        self.deps.sessions.insert(&session)?;
+
+        let tracking: Arc<dyn OutputSink> = Arc::new(TrackingSink {
+            session_id: session.id,
+            inner: sink,
+            tracker: tracker.clone(),
+            clock: self.deps.clock.clone(),
+            service: Arc::downgrade(self),
+        });
+
+        // Mantener `live` bloqueado durante spawn+insert: si el proceso sale
+        // muy rápido, `finish` (desde el hilo del PTY) espera a que exista la entrada.
+        let mut live = self.live.lock().unwrap();
+        match self.deps.pty.spawn(&spec, size, tracking) {
+            Ok(handle) => {
+                live.insert(
+                    session.id,
+                    LiveSession {
+                        session: session.clone(),
+                        handle,
+                        tracker,
+                    },
+                );
+                Ok(session)
+            }
+            Err(err) => {
+                drop(live);
+                let mut failed = session;
+                failed.ended_at = Some(now);
+                self.deps.sessions.update(&failed)?;
+                Err(err)
+            }
+        }
+    }
+
+    pub fn write(&self, id: &SessionId, data: &[u8]) -> CoreResult<()> {
+        let live = self.live.lock().unwrap();
+        let entry = live.get(id).ok_or_else(|| not_live(id))?;
+        entry.tracker.lock().unwrap().record(self.deps.clock.now());
+        entry.handle.write(data)
+    }
+
+    pub fn resize(&self, id: &SessionId, size: PtySize) -> CoreResult<()> {
+        let live = self.live.lock().unwrap();
+        live.get(id)
+            .ok_or_else(|| not_live(id))?
+            .handle
+            .resize(size)
+    }
+
+    pub fn close(&self, id: &SessionId) -> CoreResult<Session> {
+        let entry = self
+            .live
+            .lock()
+            .unwrap()
+            .remove(id)
+            .ok_or_else(|| not_live(id))?;
+        let _ = entry.handle.kill();
+        self.finalize(entry, None)
+    }
+
+    pub fn close_all(&self) {
+        let entries: Vec<LiveSession> = self.live.lock().unwrap().drain().map(|(_, e)| e).collect();
+        for entry in entries {
+            let _ = entry.handle.kill();
+            let _ = self.finalize(entry, None);
+        }
+    }
+
+    /// Persiste totales parciales de las sesiones vivas (llamar periódicamente).
+    pub fn flush(&self) -> CoreResult<()> {
+        let now = self.deps.clock.now();
+        let mut live = self.live.lock().unwrap();
+        for entry in live.values_mut() {
+            let tracker = entry.tracker.lock().unwrap();
+            entry.session.total_secs = secs_between(entry.session.started_at, now);
+            entry.session.active_secs = tracker.active_secs();
+            self.deps
+                .sessions
+                .replace_segments(&entry.session.id, tracker.segments())?;
+            self.deps.sessions.update(&entry.session)?;
+        }
+        Ok(())
+    }
+
+    pub fn live_count(&self) -> usize {
+        self.live.lock().unwrap().len()
+    }
+
+    pub fn time_totals(
+        &self,
+        project_id: &ProjectId,
+        since: DateTime<Utc>,
+    ) -> CoreResult<TimeTotals> {
+        self.deps.sessions.time_totals(project_id, since)
+    }
+
+    pub fn history(&self, project_id: &ProjectId, limit: usize) -> CoreResult<Vec<Session>> {
+        self.deps.sessions.list_by_project(project_id, limit)
+    }
+
+    fn finish(&self, id: &SessionId, exit_code: Option<i32>) {
+        let entry = self.live.lock().unwrap().remove(id);
+        if let Some(entry) = entry {
+            let _ = self.finalize(entry, exit_code);
+        }
+    }
+
+    fn finalize(&self, entry: LiveSession, exit_code: Option<i32>) -> CoreResult<Session> {
+        let now = self.deps.clock.now();
+        let tracker = entry.tracker.lock().unwrap();
+        let mut s = entry.session.clone();
+        s.ended_at = Some(now);
+        s.total_secs = secs_between(s.started_at, now);
+        s.active_secs = tracker.active_secs();
+        s.exit_code = exit_code;
+        self.deps
+            .sessions
+            .replace_segments(&s.id, tracker.segments())?;
+        self.deps.sessions.update(&s)?;
+        Ok(s)
+    }
+}
+
+/// Envuelve el sink de la UI: registra actividad en cada salida y
+/// finaliza la sesión cuando el proceso termina.
+struct TrackingSink {
+    session_id: SessionId,
+    inner: Arc<dyn OutputSink>,
+    tracker: Arc<Mutex<ActivityTracker>>,
+    clock: Arc<dyn Clock>,
+    service: Weak<SessionService>,
+}
+
+impl OutputSink for TrackingSink {
+    fn on_output(&self, data: &[u8]) {
+        self.tracker.lock().unwrap().record(self.clock.now());
+        self.inner.on_output(data);
+    }
+
+    fn on_exit(&self, code: Option<i32>) {
+        if let Some(service) = self.service.upgrade() {
+            service.finish(&self.session_id, code);
+        }
+        self.inner.on_exit(code);
+    }
+}
+
+fn secs_between(start: DateTime<Utc>, end: DateTime<Utc>) -> i64 {
+    (end - start).num_seconds().max(0)
+}
+
+fn not_live(id: &SessionId) -> CoreError {
+    CoreError::NotFound(format!("sesión activa {id}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{NewProject, Project};
+    use crate::testing::*;
+    use chrono::{TimeZone, Utc};
+
+    struct Fx {
+        svc: Arc<SessionService>,
+        clock: Arc<FakeClock>,
+        pty: Arc<FakePtySpawner>,
+        repo: Arc<InMemorySessionRepo>,
+        projects: Arc<InMemoryProjectRepo>,
+        project: Project,
+        sink: Arc<RecordingSink>,
+    }
+
+    const SIZE: PtySize = PtySize { cols: 80, rows: 24 };
+
+    fn fx() -> Fx {
+        let t0 = Utc.with_ymd_and_hms(2026, 11, 8, 9, 0, 0).unwrap();
+        let clock = Arc::new(FakeClock::new(t0));
+        let projects = Arc::new(InMemoryProjectRepo::default());
+        let project = Project::create(
+            NewProject {
+                name: "Demo".into(),
+                path: std::env::temp_dir(),
+                default_agent: "fake".into(),
+                tags: vec![],
+            },
+            t0,
+        )
+        .unwrap();
+        projects.insert(&project).unwrap();
+        let mut agents = AgentRegistry::new();
+        agents
+            .register(Arc::new(StaticAgent::new("fake", "fake-agent")))
+            .unwrap();
+        let pty = Arc::new(FakePtySpawner::default());
+        let repo = Arc::new(InMemorySessionRepo::default());
+        let svc = SessionService::new(SessionDeps {
+            projects: projects.clone(),
+            sessions: repo.clone(),
+            agents: Arc::new(agents),
+            pty: pty.clone(),
+            clock: clock.clone(),
+            idle: Duration::minutes(5),
+        });
+        Fx {
+            svc,
+            clock,
+            pty,
+            repo,
+            projects,
+            project,
+            sink: Arc::new(RecordingSink::default()),
+        }
+    }
+
+    fn start(f: &Fx) -> Session {
+        f.svc
+            .start(&f.project.id, None, SIZE, f.sink.clone())
+            .unwrap()
+    }
+
+    #[test]
+    fn start_persists_session_and_spawns_in_project_dir() {
+        let f = fx();
+        let s = start(&f);
+        assert_eq!(s.agent_id, "fake");
+        assert_eq!(f.pty.last().spec.program, "fake-agent");
+        assert_eq!(f.pty.last().spec.cwd, f.project.path);
+        assert_eq!(f.repo.get(&s.id).unwrap().ended_at, None);
+        assert_eq!(f.svc.live_count(), 1);
+    }
+
+    #[test]
+    fn unknown_agent_is_error_and_spawns_nothing() {
+        let f = fx();
+        let r = f
+            .svc
+            .start(&f.project.id, Some("nope"), SIZE, f.sink.clone());
+        assert!(matches!(r, Err(CoreError::Agent(_))));
+        assert_eq!(f.pty.count(), 0);
+    }
+
+    #[test]
+    fn archived_project_is_rejected() {
+        let f = fx();
+        let mut p = f.project.clone();
+        p.archived = true;
+        f.projects.update(&p).unwrap();
+        let r = f.svc.start(&p.id, None, SIZE, f.sink.clone());
+        assert!(matches!(r, Err(CoreError::Validation(_))));
+    }
+
+    #[test]
+    fn output_is_forwarded_and_counts_as_activity() {
+        let f = fx();
+        let s = start(&f);
+        f.clock.advance(60);
+        f.pty.last().emit(b"hola");
+        f.clock.advance(60);
+        f.pty.last().emit(b" mundo");
+        f.clock.advance(480);
+        let closed = f.svc.close(&s.id).unwrap();
+        assert_eq!(f.sink.output(), b"hola mundo");
+        assert_eq!(closed.total_secs, 600);
+        assert_eq!(closed.active_secs, 120);
+        assert_eq!(f.repo.segments(&s.id).unwrap().len(), 1);
+        assert_eq!(f.repo.get(&s.id).unwrap(), closed);
+    }
+
+    #[test]
+    fn write_forwards_and_records_activity() {
+        let f = fx();
+        let s = start(&f);
+        f.clock.advance(30);
+        f.svc.write(&s.id, b"ls\r").unwrap();
+        f.svc
+            .resize(
+                &s.id,
+                PtySize {
+                    cols: 100,
+                    rows: 30,
+                },
+            )
+            .unwrap();
+        let closed = f.svc.close(&s.id).unwrap();
+        assert_eq!(f.pty.last().written(), b"ls\r");
+        assert_eq!(
+            f.pty.last().sizes().last(),
+            Some(&PtySize {
+                cols: 100,
+                rows: 30
+            })
+        );
+        assert_eq!(closed.active_secs, 30);
+    }
+
+    #[test]
+    fn process_exit_finalizes_with_exit_code() {
+        let f = fx();
+        let s = start(&f);
+        f.clock.advance(10);
+        f.pty.last().exit(Some(3));
+        let stored = f.repo.get(&s.id).unwrap();
+        assert_eq!(stored.exit_code, Some(3));
+        assert_eq!(stored.total_secs, 10);
+        assert!(stored.ended_at.is_some());
+        assert_eq!(f.sink.exits(), vec![Some(3)]);
+        assert_eq!(f.svc.live_count(), 0);
+        assert!(matches!(
+            f.svc.write(&s.id, b"x"),
+            Err(CoreError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn close_kills_and_later_exit_is_harmless() {
+        let f = fx();
+        let s = start(&f);
+        f.svc.close(&s.id).unwrap();
+        assert!(f.pty.last().killed());
+        f.pty.last().exit(Some(1));
+        assert_eq!(f.repo.get(&s.id).unwrap().exit_code, None);
+        assert!(matches!(f.svc.close(&s.id), Err(CoreError::NotFound(_))));
+    }
+
+    #[test]
+    fn flush_persists_running_totals() {
+        let f = fx();
+        let s = start(&f);
+        f.clock.advance(30);
+        f.pty.last().emit(b"x");
+        f.clock.advance(60);
+        f.svc.flush().unwrap();
+        let stored = f.repo.get(&s.id).unwrap();
+        assert_eq!((stored.total_secs, stored.active_secs), (90, 30));
+        assert_eq!(stored.ended_at, None);
+        assert_eq!(f.repo.segments(&s.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn spawn_failure_marks_session_ended() {
+        let f = fx();
+        f.pty.fail_next();
+        assert!(matches!(
+            f.svc.start(&f.project.id, None, SIZE, f.sink.clone()),
+            Err(CoreError::Terminal(_))
+        ));
+        let history = f.svc.history(&f.project.id, 10).unwrap();
+        assert_eq!(history.len(), 1);
+        assert!(history[0].ended_at.is_some());
+        assert_eq!(f.svc.live_count(), 0);
+    }
+
+    #[test]
+    fn close_all_and_time_totals() {
+        let f = fx();
+        let since = f.clock.now();
+        start(&f);
+        start(&f);
+        f.clock.advance(120);
+        f.svc.close_all();
+        assert_eq!(f.svc.live_count(), 0);
+        let totals = f.svc.time_totals(&f.project.id, since).unwrap();
+        assert_eq!(
+            totals,
+            TimeTotals {
+                total_secs: 240,
+                active_secs: 0,
+                sessions: 2
+            }
+        );
+    }
+}

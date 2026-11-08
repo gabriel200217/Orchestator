@@ -1,5 +1,7 @@
+use chrono::{DateTime, Utc};
+
 use crate::CoreResult;
-use crate::domain::{Project, ProjectId};
+use crate::domain::{ActivitySegment, Project, ProjectId, Session, SessionId, TimeTotals};
 
 pub trait ProjectRepo: Send + Sync {
     fn insert(&self, project: &Project) -> CoreResult<()>;
@@ -8,4 +10,19 @@ pub trait ProjectRepo: Send + Sync {
     fn get(&self, id: &ProjectId) -> CoreResult<Option<Project>>;
     /// Ordenados por nombre, sin distinguir mayúsculas.
     fn list(&self, include_archived: bool) -> CoreResult<Vec<Project>>;
+}
+
+pub trait SessionRepo: Send + Sync {
+    fn insert(&self, session: &Session) -> CoreResult<()>;
+    /// Actualiza ended_at, total_secs, active_secs y exit_code. NotFound si no existe.
+    fn update(&self, session: &Session) -> CoreResult<()>;
+    fn replace_segments(&self, id: &SessionId, segments: &[ActivitySegment]) -> CoreResult<()>;
+    fn segments(&self, id: &SessionId) -> CoreResult<Vec<ActivitySegment>>;
+    /// Más recientes primero.
+    fn list_by_project(&self, project_id: &ProjectId, limit: usize) -> CoreResult<Vec<Session>>;
+    /// Suma de las sesiones del proyecto con `started_at >= since`.
+    fn time_totals(&self, project_id: &ProjectId, since: DateTime<Utc>) -> CoreResult<TimeTotals>;
+    /// Cierra sesiones que quedaron abiertas por un crash:
+    /// `ended_at = started_at + total_secs`. Devuelve cuántas cerró.
+    fn close_dangling(&self) -> CoreResult<usize>;
 }
