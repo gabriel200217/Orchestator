@@ -15,8 +15,6 @@ pub const IDLE_MINUTES: i64 = 5;
 
 pub struct AppState {
     pub projects: ProjectService,
-    // Lo consumen los comandos de sesión (Task 11).
-    #[allow(dead_code)]
     pub sessions: Arc<SessionService>,
     pub agents: Arc<AgentRegistry>,
 }

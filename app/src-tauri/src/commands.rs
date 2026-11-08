@@ -1,10 +1,14 @@
+use std::sync::Arc;
+
 use orchestator_core::CoreError;
-use orchestator_core::domain::{NewProject, Project, ProjectId};
-use orchestator_core::ports::AgentInfo;
+use orchestator_core::domain::{NewProject, Project, ProjectId, Session, SessionId};
+use orchestator_core::ports::{AgentInfo, PtySize};
 use serde::Serialize;
 use tauri::State;
+use tauri::ipc::Channel;
 
 use crate::state::AppState;
+use crate::term_sink::{ChannelSink, TermEvent};
 
 pub fn err(e: CoreError) -> String {
     e.to_string()
@@ -50,4 +54,36 @@ pub fn project_archive(state: State<'_, AppState>, id: ProjectId) -> Result<(), 
 #[tauri::command]
 pub fn agent_list(state: State<'_, AppState>) -> Vec<AgentInfo> {
     state.agents.list()
+}
+
+// Async: Tauri los ejecuta fuera del hilo principal (spawn/cierre del PTY puede bloquear en Windows).
+#[tauri::command(async)]
+pub fn session_start(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    agent_id: Option<String>,
+    cols: u16,
+    rows: u16,
+    on_event: Channel<TermEvent>,
+) -> Result<Session, String> {
+    let sink = Arc::new(ChannelSink::new(on_event));
+    state
+        .sessions
+        .start(&project_id, agent_id.as_deref(), PtySize { cols, rows }, sink)
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn session_write(state: State<'_, AppState>, id: SessionId, data: String) -> Result<(), String> {
+    state.sessions.write(&id, data.as_bytes()).map_err(err)
+}
+
+#[tauri::command]
+pub fn session_resize(state: State<'_, AppState>, id: SessionId, cols: u16, rows: u16) -> Result<(), String> {
+    state.sessions.resize(&id, PtySize { cols, rows }).map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn session_close(state: State<'_, AppState>, id: SessionId) -> Result<Session, String> {
+    state.sessions.close(&id).map_err(err)
 }

@@ -1,5 +1,7 @@
 mod commands;
 mod state;
+mod term_sink;
+mod utf8_stream;
 
 use tauri::Manager;
 
@@ -19,6 +21,10 @@ pub fn run() {
             commands::project_update,
             commands::project_archive,
             commands::agent_list,
+            commands::session_start,
+            commands::session_write,
+            commands::session_resize,
+            commands::session_close,
         ])
         .run(tauri::generate_context!())
         .expect("error al ejecutar Orchestator");
