@@ -2159,10 +2159,16 @@ dependencies = [
 name = "orchestator-app"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "orchestator-agent-generic",
+ "orchestator-core",
+ "orchestator-pty",
+ "orchestator-sqlite",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
 ]
 
 [[package]]

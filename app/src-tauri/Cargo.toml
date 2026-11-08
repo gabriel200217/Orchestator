@@ -15,3 +15,11 @@ tauri-build.workspace = true
 tauri.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+chrono.workspace = true
+orchestator-core.workspace = true
+orchestator-sqlite.workspace = true
+orchestator-pty.workspace = true
+orchestator-agent-generic.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,32 @@
+import { useState } from "react";
+import type { AgentInfo, ProjectDto } from "../types";
+import { ProjectForm } from "./ProjectForm";
+
+interface Props {
+  projects: ProjectDto[];
+  agents: AgentInfo[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}
+
+export function ProjectSidebar({ projects, agents, selectedId, onSelect }: Props) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <aside className="sidebar">
+      <header>
+        <h1>Orchestator</h1>
+        <button onClick={() => setAdding((a) => !a)}>+ Proyecto</button>
+      </header>
+      {adding && <ProjectForm agents={agents} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />}
+      <ul className="project-list">
+        {projects.map((p) => (
+          <li key={p.id} className={p.id === selectedId ? "selected" : ""} onClick={() => onSelect(p.id)}>
+            <span className="name">{p.name}</span>
+            {!p.pathExists && <span className="warn" title="La ruta no existe">⚠</span>}
+          </li>
+        ))}
+      </ul>
+      {projects.length === 0 && !adding && <p className="muted">Añade tu primer proyecto.</p>}
+    </aside>
+  );
+}

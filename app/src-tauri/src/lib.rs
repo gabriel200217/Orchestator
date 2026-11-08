@@ -1,8 +1,25 @@
 mod commands;
+mod state;
+
+use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![commands::ping])
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let state = state::AppState::init(&dir.join("orchestator.db"))?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::ping,
+            commands::project_list,
+            commands::project_create,
+            commands::project_update,
+            commands::project_archive,
+            commands::agent_list,
+        ])
         .run(tauri::generate_context!())
         .expect("error al ejecutar Orchestator");
 }
