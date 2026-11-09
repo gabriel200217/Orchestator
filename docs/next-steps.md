@@ -14,8 +14,8 @@ Estado al 2026-11-09:
 ## 0. Retomar aquí: plan 4 en curso
 
 ### Siguiente sesión: por dónde seguir
-1. E2: reproducirlo (pasos abajo) y, según lo que pase, arreglarlo o cerrarlo.
-2. Task 9: verificación manual y merge de `plan4-tool-calls` a `master`.
+1. Task 9: verificación manual y merge de `plan4-tool-calls` a `master` (E1 y E2 ya cerrados;
+   suite completa en verde el 2026-11-09).
 
 ### Hecho (tasks 1–8 del plan, todas con tests en verde: 158 Rust, 50 vitest)
 1. Dominio: `ToolEvent`, `ToolCall`, `ToolStats`, `classify_tool`, `aggregate_tools`, `day_range`.
@@ -48,19 +48,13 @@ Estado al 2026-11-09:
 - Comprobado a mano el 2026-11-09: continuar → cerrar sin escribir → continuar otra vez:
   `claude` recuerda la conversación original.
 
-**E2 — Pedir a Claude que escriba un `.md` no registra costo (causa sin confirmar, PENDIENTE).**
-- Lo visto: las sesiones `cd0aaf3f` (180 s, cerrada con ✕) y `bbc4628f` (8 s) arrancaron `claude`
-  (existe su carpeta en `~/.claude/session-env/`) pero no tienen transcript en ningún proyecto, y
-  `~/.claude/history.jsonl` no registra ningún prompt en ellas. Es decir, Claude Code no recibió
-  ningún mensaje en esas sesiones.
-- Falta saber del usuario: en qué pestaña se pidió (nueva o continuada), si Claude respondió o
-  pidió permiso para escribir, y si se vio su respuesta antes de cerrar. Con eso se sabrá si la
-  entrada no llega a `claude` desde Orchestator o si el mensaje no se llegó a enviar.
-- Al reproducir, anotar: si Claude respondió y escribió el archivo, si pidió permiso, si la línea
-  de uso mostró costo, y si se cerró con ✕ o con `/exit`.
-- Para reproducir: sesión nueva de Claude Code → pedir "crea un archivo NOTAS.md con un resumen
-  del proyecto" → esperar la respuesta → revisar si aparece
-  `~/.claude/projects/<carpeta>/<id de sesión>.jsonl` y si la línea de uso muestra costo.
+**E2 — Pedir a Claude que escriba un `.md` no registraba costo: CERRADO, no era un fallo de Orchestator.**
+- En las sesiones originales (`cd0aaf3f`, `bbc4628f`) Claude Code nunca recibió un mensaje: no
+  tienen transcript ni prompt en `~/.claude/history.jsonl`.
+- Reproducido el 2026-11-09 en `E:\CORE\rcore-be` (sesión `3ae2a787`, "crea un archivo NOTAS.md…"):
+  se guardaron 5 mensajes con costo (~$0.28) y 4 herramientas (3 Bash, 1 Write). Las 3 sesiones
+  continuadas y cerradas sin escribir que vinieron después tienen `resumed_from = 3ae2a787`, así que
+  el arreglo de E1 también se confirma con datos reales.
 
 ### Nota de entorno
 - `pnpm -C app tauri dev` puede fallar con "Port 1420 is already in use" si queda un Vite vivo de
