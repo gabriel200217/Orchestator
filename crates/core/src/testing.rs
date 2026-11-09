@@ -81,6 +81,7 @@ pub struct StaticAgent {
     pub id: String,
     pub program: String,
     resumable: bool,
+    telemetry: Option<FakeTelemetry>,
 }
 
 impl StaticAgent {
@@ -89,11 +90,17 @@ impl StaticAgent {
             id: id.into(),
             program: program.into(),
             resumable: false,
+            telemetry: None,
         }
     }
 
     pub fn resumable(mut self) -> Self {
         self.resumable = true;
+        self
+    }
+
+    pub fn with_telemetry(mut self, telemetry: FakeTelemetry) -> Self {
+        self.telemetry = Some(telemetry);
         self
     }
 }
@@ -119,6 +126,9 @@ impl AgentAdapter for StaticAgent {
     }
     fn supports_resume(&self) -> bool {
         self.resumable
+    }
+    fn telemetry(&self, _ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {
+        self.telemetry.as_ref().map(FakeTelemetry::source)
     }
 }
 
@@ -335,5 +345,121 @@ impl EventLog {
     }
     pub fn events(&self) -> Vec<DomainEvent> {
         self.0.lock().unwrap().clone()
+    }
+}
+
+use std::collections::VecDeque;
+use std::sync::atomic::AtomicUsize;
+
+use crate::domain::{AgentUsage, UsageTotals};
+use crate::ports::{PricingTable, TelemetryCtx, TelemetrySource, UsageRepo};
+
+pub fn usage(session_id: SessionId, message_id: &str, input: i64, output: i64) -> AgentUsage {
+    AgentUsage {
+        session_id,
+        message_id: message_id.into(),
+        model: "fake-model".into(),
+        input,
+        output,
+        cache_read: 0,
+        cache_write_5m: 0,
+        cache_write_1h: 0,
+        sidechain: false,
+        cost_usd: 0.0,
+        priced: false,
+        ts: DateTime::UNIX_EPOCH,
+    }
+}
+
+/// Precio = (input + output) × `per_token`; sin precio para el modelo "unpriced".
+pub struct FakePricing {
+    pub per_token: f64,
+}
+
+impl PricingTable for FakePricing {
+    fn price(&self, u: &AgentUsage) -> Option<f64> {
+        (u.model != "unpriced").then(|| (u.input + u.output) as f64 * self.per_token)
+    }
+}
+
+/// Repo de uso en memoria. `project_totals` filtra por `ts >= since` (aproximación
+/// del criterio real, que usa `started_at` de la sesión).
+#[derive(Default)]
+pub struct InMemoryUsageRepo {
+    rows: Mutex<Vec<AgentUsage>>,
+    projects: Mutex<HashMap<SessionId, ProjectId>>,
+}
+
+impl InMemoryUsageRepo {
+    pub fn link(&self, session_id: SessionId, project_id: ProjectId) {
+        self.projects.lock().unwrap().insert(session_id, project_id);
+    }
+    pub fn rows(&self) -> Vec<AgentUsage> {
+        self.rows.lock().unwrap().clone()
+    }
+}
+
+impl UsageRepo for InMemoryUsageRepo {
+    fn record(&self, usages: &[AgentUsage]) -> CoreResult<Vec<AgentUsage>> {
+        let mut rows = self.rows.lock().unwrap();
+        let mut inserted = Vec::new();
+        for u in usages {
+            if !rows.iter().any(|r| r.message_id == u.message_id) {
+                rows.push(u.clone());
+                inserted.push(u.clone());
+            }
+        }
+        Ok(inserted)
+    }
+    fn session_totals(&self, session_id: &SessionId) -> CoreResult<UsageTotals> {
+        let rows = self.rows.lock().unwrap();
+        let mine: Vec<AgentUsage> = rows
+            .iter()
+            .filter(|u| &u.session_id == session_id)
+            .cloned()
+            .collect();
+        Ok(UsageTotals::from_usages(&mine))
+    }
+    fn project_totals(
+        &self,
+        project_id: &ProjectId,
+        since: DateTime<Utc>,
+    ) -> CoreResult<UsageTotals> {
+        let projects = self.projects.lock().unwrap();
+        let rows = self.rows.lock().unwrap();
+        let mine: Vec<AgentUsage> = rows
+            .iter()
+            .filter(|u| projects.get(&u.session_id) == Some(project_id) && u.ts >= since)
+            .cloned()
+            .collect();
+        Ok(UsageTotals::from_usages(&mine))
+    }
+}
+
+/// Fuente de telemetría controlada por el test: cada `poll` devuelve el siguiente lote.
+#[derive(Clone, Default)]
+pub struct FakeTelemetry {
+    queue: Arc<Mutex<VecDeque<Vec<AgentUsage>>>>,
+    polls: Arc<AtomicUsize>,
+}
+
+impl FakeTelemetry {
+    pub fn push(&self, batch: Vec<AgentUsage>) {
+        self.queue.lock().unwrap().push_back(batch);
+    }
+    pub fn polls(&self) -> usize {
+        self.polls.load(Ordering::SeqCst)
+    }
+    pub fn source(&self) -> Box<dyn TelemetrySource> {
+        Box::new(FakeSource(self.clone()))
+    }
+}
+
+struct FakeSource(FakeTelemetry);
+
+impl TelemetrySource for FakeSource {
+    fn poll(&mut self) -> CoreResult<Vec<AgentUsage>> {
+        self.0.polls.fetch_add(1, Ordering::SeqCst);
+        Ok(self.0.queue.lock().unwrap().pop_front().unwrap_or_default())
     }
 }
