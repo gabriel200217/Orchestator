@@ -13,7 +13,7 @@ El plan 1 dejó la app funcionando: proyectos, terminales en pestañas y tiempo 
 - **Enfoque:** A. Cada sesión trae su propia fuente de telemetría, aportada por el adaptador del agente.
 
 ### Hechos verificados en la máquina del usuario (Claude Code 2.1.319)
-- **Rutas:** el transcript está en `~/.claude/projects/<ruta codificada>/<sessionId>.jsonl`. La ruta se codifica cambiando `:` y `\` por `-` (`E:\Orchestator` → `E--Orchestator`).
+- **Rutas:** el transcript está en `~/.claude/projects/<ruta codificada>/<sessionId>.jsonl`. La ruta se codifica cambiando **todo carácter no alfanumérico ASCII** por `-` (`E:\Orchestator` → `E--Orchestator`; `C:\Users\gabi_\Temp\tmp.x` → `C--Users-gabi--Temp-tmp-x`). Verificado con una prueba el 2026-11-08.
 - **Subagentes:** sus transcripts están en `<sessionId>/subagents/agent-*.jsonl` y pueden usar otros modelos.
 - **Líneas de uso:** las relevantes son `type: "assistant"` con `message.id`, `message.model` y `message.usage`. `usage` trae:
   - `input_tokens` y `output_tokens`;
@@ -25,6 +25,7 @@ El plan 1 dejó la app funcionando: proyectos, terminales en pestañas y tiempo 
   - `--session-id <uuid>`: id de sesión explícito.
   - `--resume <id>`: reanuda una sesión.
   - `--fork-session`: con `--resume`, crea un id nuevo en lugar de reutilizar el original.
+- **Verificado (prueba 2026-11-08):** `claude --resume <A> --fork-session --session-id <B>` crea `<B>.jsonl` con el historial de A **copiado** (mismos `message.id`) más las respuestas nuevas. La deduplicación debe ser global en la BD, y lo publicado debe contar solo lo insertado de verdad.
 
 ## Arquitectura
 
@@ -44,7 +45,7 @@ El plan 1 dejó la app funcionando: proyectos, terminales en pestañas y tiempo 
   - Devuelve solo lo nuevo desde la llamada anterior, sin precio (`cost_usd = 0`, `priced = false`). No crea hilos.
 - `PricingTable: Send + Sync { fn price(&self, u: &AgentUsage) -> Option<f64>; }`. Devuelve `None` si el modelo no tiene precio.
 - `UsageRepo: Send + Sync`:
-  - `record(&[AgentUsage]) -> CoreResult<usize>`: inserta e ignora los `message_id` existentes. Devuelve cuántos insertó.
+  - `record(&[AgentUsage]) -> CoreResult<Vec<AgentUsage>>`: inserta e ignora los `message_id` existentes. Devuelve los que insertó de verdad.
   - `session_totals(&SessionId) -> CoreResult<UsageTotals>`.
   - `project_totals(&ProjectId, since) -> CoreResult<UsageTotals>`.
 - `AgentInfo` gana `supports_resume: bool`.
@@ -74,12 +75,11 @@ El plan 1 dejó la app funcionando: proyectos, terminales en pestañas y tiempo 
 **`ClaudeCodeAgent`** (id `claude-code`, nombre "Claude Code", `supports_resume = true`)
 - Comando nuevo: `claude --session-id <ctx.session_id>`.
 - Comando para continuar: `claude --resume <resume_from> --fork-session --session-id <ctx.session_id>`.
-  - **Antes de implementarlo se verifica con una prueba rápida** que ambos flags funcionan juntos.
-  - Plan B si no funcionan: `--resume <resume_from>` sin bifurcar. La fuente lee entonces el archivo de `resume_from`, y la deduplicación por `message_id` evita contar dos veces.
+  - Verificado: funciona y escribe en `<ctx.session_id>.jsonl`.
 - Comprobaciones antes de lanzar, igual que el agente genérico: la carpeta del proyecto debe existir y el ejecutable `claude` debe resolverse en el PATH.
 
 **`ClaudeTranscriptSource`**
-- `encode_project_dir(path)` cambia `:`, `\` y `/` por `-`.
+- `encode_project_dir(path)` cambia todo carácter que no sea `[A-Za-z0-9]` por `-`.
 - La raíz es `~/.claude/projects`, configurable por constructor para los tests.
 - Lee `<root>/<enc>/<id>.jsonl` más `<root>/<enc>/<id>/subagents/*.jsonl`. Los subagentes se marcan `sidechain = true`.
 - Guarda un desplazamiento por archivo y solo procesa líneas completas, es decir, terminadas en `\n`.
