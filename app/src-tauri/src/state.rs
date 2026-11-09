@@ -14,7 +14,8 @@ use orchestator_core::services::{
 };
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
-    Db, SqliteActivityRepo, SqliteProjectRepo, SqliteSessionRepo, SqliteUsageRepo,
+    Db, SqliteActivityRepo, SqliteProjectRepo, SqliteSessionRepo, SqliteToolCallRepo,
+    SqliteUsageRepo,
 };
 
 pub const IDLE_MINUTES: i64 = 5;
@@ -36,13 +37,19 @@ impl AppState {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let project_repo = Arc::new(SqliteProjectRepo::new(db.clone()));
         let usage_repo = Arc::new(SqliteUsageRepo::new(db.clone()));
+        let tool_repo = Arc::new(SqliteToolCallRepo::new(db.clone()));
         let activity_repo = Arc::new(SqliteActivityRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
         let events = Arc::new(EventBus::new());
         let pricing = Arc::new(TomlPricing::load_or_create(&data_dir.join(PRICING_FILE)));
-        let telemetry = Arc::new(TelemetryService::new(usage_repo, pricing, events.clone()));
+        let telemetry = Arc::new(TelemetryService::new(
+            usage_repo,
+            tool_repo,
+            pricing,
+            events.clone(),
+        ));
 
         let claude_root =
             ClaudeCodeAgent::default_root().unwrap_or_else(|| data_dir.join("claude-projects"));

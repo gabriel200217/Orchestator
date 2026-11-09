@@ -371,6 +371,7 @@ mod tests {
         let usage = Arc::new(InMemoryUsageRepo::default());
         let telemetry = Arc::new(TelemetryService::new(
             usage.clone(),
+            Arc::new(InMemoryToolCallRepo::default()),
             Arc::new(FakePricing { per_token: 0.0 }),
             events.clone(),
         ));

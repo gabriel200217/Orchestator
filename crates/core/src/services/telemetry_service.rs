@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use crate::CoreResult;
 use crate::domain::{AgentUsage, ProjectId, SessionId, UsageTotals};
 use crate::events::{DomainEvent, EventBus};
-use crate::ports::{PricingTable, TelemetrySource, UsageRepo};
+use crate::ports::{PricingTable, TelemetryBatch, TelemetrySource, ToolCallRepo, UsageRepo};
 
 struct Tracked {
     project_id: ProjectId,
@@ -15,9 +15,11 @@ struct Tracked {
 
 /// Sondea las fuentes de telemetría de las sesiones vivas, pone precio, guarda
 /// (deduplicando por `message_id`) y publica `UsageRecorded` con lo realmente nuevo.
+/// Las llamadas a herramientas se guardan igual (idempotente) y publican `ToolsRecorded`.
 /// Locks: mapa → fuente; ninguno se tiene tomado al guardar ni al publicar.
 pub struct TelemetryService {
     usage: Arc<dyn UsageRepo>,
+    tools: Arc<dyn ToolCallRepo>,
     pricing: Arc<dyn PricingTable>,
     events: Arc<EventBus>,
     sources: Mutex<HashMap<SessionId, Arc<Mutex<Tracked>>>>,
@@ -26,11 +28,13 @@ pub struct TelemetryService {
 impl TelemetryService {
     pub fn new(
         usage: Arc<dyn UsageRepo>,
+        tools: Arc<dyn ToolCallRepo>,
         pricing: Arc<dyn PricingTable>,
         events: Arc<EventBus>,
     ) -> Self {
         Self {
             usage,
+            tools,
             pricing,
             events,
             sources: Mutex::new(HashMap::new()),
@@ -68,7 +72,7 @@ impl TelemetryService {
                 let mut t = tracked.lock().unwrap();
                 (t.project_id, t.source.poll())
             };
-            if let Err(err) = batch.and_then(|b| self.ingest(session_id, project_id, b.usage)) {
+            if let Err(err) = batch.and_then(|b| self.ingest(session_id, project_id, b)) {
                 first_err.get_or_insert(err);
             }
         }
@@ -84,7 +88,8 @@ impl TelemetryService {
             let mut t = tracked.lock().unwrap();
             (t.project_id, t.source.poll())
         };
-        self.ingest(*session_id, project_id, batch?.usage)
+        self.ingest(*session_id, project_id, batch?)?;
+        self.tools.mark_scanned(session_id)
     }
 
     pub fn session_totals(&self, session_id: &SessionId) -> CoreResult<UsageTotals> {
@@ -103,12 +108,29 @@ impl TelemetryService {
         &self,
         session_id: SessionId,
         project_id: ProjectId,
-        batch: Vec<AgentUsage>,
+        batch: TelemetryBatch,
     ) -> CoreResult<()> {
-        if batch.is_empty() {
+        let TelemetryBatch { usage, tools } = batch;
+        self.record_usage(session_id, project_id, usage)?;
+        if !tools.is_empty() && self.tools.record(&tools)? > 0 {
+            self.events.publish(&DomainEvent::ToolsRecorded {
+                session_id,
+                project_id,
+            });
+        }
+        Ok(())
+    }
+
+    fn record_usage(
+        &self,
+        session_id: SessionId,
+        project_id: ProjectId,
+        usage: Vec<AgentUsage>,
+    ) -> CoreResult<()> {
+        if usage.is_empty() {
             return Ok(());
         }
-        let priced: Vec<AgentUsage> = batch
+        let priced: Vec<AgentUsage> = usage
             .into_iter()
             .map(|mut u| {
                 match self.pricing.price(&u) {
@@ -140,11 +162,13 @@ impl TelemetryService {
 mod tests {
     use super::*;
     use crate::CoreError;
+    use crate::domain::ToolEvent;
     use crate::testing::*;
 
     struct Fx {
         svc: TelemetryService,
         repo: Arc<InMemoryUsageRepo>,
+        tools: Arc<InMemoryToolCallRepo>,
         log: EventLog,
         tel: FakeTelemetry,
         sid: SessionId,
@@ -156,8 +180,10 @@ mod tests {
         let events = Arc::new(EventBus::new());
         let log = EventLog::default();
         log.attach(&events);
+        let tools = Arc::new(InMemoryToolCallRepo::default());
         let svc = TelemetryService::new(
             repo.clone(),
+            tools.clone(),
             Arc::new(FakePricing { per_token: 0.5 }),
             events,
         );
@@ -168,6 +194,7 @@ mod tests {
         Fx {
             svc,
             repo,
+            tools,
             log,
             tel,
             sid,
@@ -242,7 +269,7 @@ mod tests {
     struct FailingSource;
 
     impl TelemetrySource for FailingSource {
-        fn poll(&mut self) -> CoreResult<crate::ports::TelemetryBatch> {
+        fn poll(&mut self) -> CoreResult<TelemetryBatch> {
             Err(CoreError::Agent("fuente rota".into()))
         }
     }
@@ -264,5 +291,58 @@ mod tests {
         f.svc.poll_all().unwrap();
         let t = f.svc.project_totals(&f.pid, DateTime::UNIX_EPOCH).unwrap();
         assert_eq!((t.messages, t.input, t.output), (1, 2, 3));
+    }
+
+    fn started(id: &str, sid: SessionId) -> ToolEvent {
+        ToolEvent::Started {
+            tool_use_id: id.into(),
+            session_id: sid,
+            name: "Bash".into(),
+            server: None,
+            detail: None,
+            sidechain: false,
+            ts: DateTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn tools_are_recorded_and_published_only_when_something_changed() {
+        let f = fx();
+        let batch = TelemetryBatch {
+            usage: vec![],
+            tools: vec![
+                started("t1", f.sid),
+                ToolEvent::Finished {
+                    tool_use_id: "t1".into(),
+                    ts: DateTime::UNIX_EPOCH,
+                    is_error: false,
+                },
+            ],
+        };
+        f.tel.push_batch(batch.clone());
+        f.tel.push_batch(batch);
+        f.svc.poll_all().unwrap();
+        f.svc.poll_all().unwrap();
+        assert_eq!(f.tools.calls().len(), 1);
+        assert!(f.tools.calls()[0].ended_at.is_some());
+        assert_eq!(
+            f.log.events(),
+            vec![DomainEvent::ToolsRecorded {
+                session_id: f.sid,
+                project_id: f.pid
+            }]
+        );
+    }
+
+    #[test]
+    fn finish_marks_the_session_as_scanned() {
+        let f = fx();
+        f.tel.push_batch(TelemetryBatch {
+            usage: vec![],
+            tools: vec![started("t1", f.sid)],
+        });
+        f.svc.finish(&f.sid).unwrap();
+        assert!(f.tools.is_scanned(&f.sid));
+        assert_eq!(f.tools.calls().len(), 1);
     }
 }
