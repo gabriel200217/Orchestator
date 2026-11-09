@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { colorMap, RANGES, type ChartMode, type Range } from "../../dashboardMath";
 import { DailyChart } from "./DailyChart";
 import { SummaryTable } from "./SummaryTable";
+import { GitSection } from "./GitSection";
 import { ToolsSection } from "./ToolsSection";
 import { loadPref, savePref } from "../../prefs";
 
@@ -51,6 +52,7 @@ export function Dashboard({ onSelect }: { onSelect: (projectId: string) => void 
             <DailyChart dashboard={d} mode={mode} colors={colors} names={names} />
           )}
           <ToolsSection days={days} projects={d.projects} />
+          <GitSection days={days} projects={d.projects} onSelect={onSelect} />
         </>
       )}
     </section>
