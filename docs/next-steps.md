@@ -13,9 +13,8 @@ Estado al 2026-11-09:
 
 ## 0. Retomar aquí
 
-1. Probar a mano el punto 10 de la sección 1 (fila ▸ por sesión), que no quedó claro al verificar.
-2. Hacer push de `master` cuando el usuario lo pida.
-3. Empezar el plan 5: actividad de git por proyecto (sección 2).
+1. Hacer push de `master` cuando el usuario lo pida.
+2. Empezar el plan 5: actividad de git por proyecto (sección 2).
 
 ### Errores corregidos durante el plan 4
 - E1: "Continuar conversación" fallaba con "not found" tras una sesión continuada y cerrada sin
@@ -43,13 +42,9 @@ Estado al 2026-11-09:
 8. Escribe `echo ñandú 🦀` en una Shell: se ve bien.
 9. Deja una sesión abierta cruzando la medianoche: al día siguiente el dashboard reparte
    su tiempo entre los dos días.
-10. (Plan 4) Abre un proyecto y mira la tabla de historial de sesiones: cada sesión de Claude Code
-    tiene un ▸ a la izquierda; al pulsarlo se despliega debajo la tabla de herramientas de esa
-    sesión. Las sesiones de Shell no tienen ▸.
-
 Verificado el 2026-11-09 (plan 4): sección "Herramientas" del dashboard con histórico, llamadas
 nuevas en vivo, filtros por proyecto y 7/30/90 días, orden por Errores y Tiempo total, "Ver todas",
-`Skill · nombre` y consola sin errores ni violaciones de CSP.
+`Skill · nombre`, fila ▸ por sesión en el historial y consola sin errores ni violaciones de CSP.
 
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
