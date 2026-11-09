@@ -9,12 +9,11 @@ Estado al 2026-11-09:
 - Plan 4 (llamadas a herramientas): mergeado en `master` el 2026-11-09. Por sesión de Claude Code
   se guardan las herramientas usadas (nunca su `input`), con tabla ▸ en el historial y sección
   "Herramientas" en el dashboard. Spec y plan en `docs/superpowers/specs|plans/2026-11-09-orchestator-plan4-tool-calls*`.
-  `master` local va por delante de `origin/master`: falta hacer push.
+  En `origin/master` (`3cd9816`).
 
 ## 0. Retomar aquí
 
-1. Hacer push de `master` cuando el usuario lo pida.
-2. Empezar el plan 5: actividad de git por proyecto (sección 2).
+1. Empezar el plan 5: actividad de git por proyecto (sección 2).
 
 ### Errores corregidos durante el plan 4
 - E1: "Continuar conversación" fallaba con "not found" tras una sesión continuada y cerrada sin
