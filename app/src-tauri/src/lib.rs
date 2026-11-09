@@ -53,6 +53,15 @@ pub fn run() {
                         }
                     }
                 })?;
+            // Relleno único del histórico de herramientas, sin bloquear el arranque.
+            let tools = app.state::<AppState>().tools.clone();
+            std::thread::Builder::new()
+                .name("tool-backfill".into())
+                .spawn(move || match tools.backfill() {
+                    Ok(0) => {}
+                    Ok(n) => eprintln!("herramientas: rellenadas {n} sesiones del histórico"),
+                    Err(e) => eprintln!("relleno de herramientas falló: {e}"),
+                })?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -71,6 +80,8 @@ pub fn run() {
             commands::session_usage,
             commands::project_usage,
             commands::dashboard,
+            commands::session_tools,
+            commands::tool_stats,
         ])
         .build(tauri::generate_context!())
         .expect("error al construir Orchestator")

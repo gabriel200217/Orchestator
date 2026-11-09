@@ -3,7 +3,8 @@ use std::sync::Arc;
 use chrono::Local;
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
-    Dashboard, NewProject, Project, ProjectId, Session, SessionId, TimeTotals, UsageTotals,
+    Dashboard, NewProject, Project, ProjectId, Session, SessionId, TimeTotals, ToolStats,
+    UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
 use serde::Serialize;
@@ -194,4 +195,21 @@ pub fn project_usage(
             .project_totals(&project_id, start_of_week(&now))
             .map_err(err)?,
     })
+}
+
+#[tauri::command]
+pub fn session_tools(state: State<'_, AppState>, id: SessionId) -> Result<Vec<ToolStats>, String> {
+    state.tools.session_stats(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn tool_stats(
+    state: State<'_, AppState>,
+    days: u32,
+    project_id: Option<ProjectId>,
+) -> Result<Vec<ToolStats>, String> {
+    state
+        .tools
+        .stats(&Local::now(), days, project_id.as_ref())
+        .map_err(err)
 }

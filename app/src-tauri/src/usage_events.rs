@@ -23,11 +23,18 @@ pub fn usage_event(event: &DomainEvent) -> Option<UsageEvent> {
             session_id: *session_id,
             project_id: *project_id,
         }),
+        DomainEvent::ToolsRecorded {
+            session_id,
+            project_id,
+        } => Some(UsageEvent {
+            session_id: *session_id,
+            project_id: *project_id,
+        }),
         _ => None,
     }
 }
 
-/// Reenvía cada `UsageRecorded` como evento `usage://recorded` a la UI.
+/// Reenvía `UsageRecorded` y `ToolsRecorded` como `usage://recorded` a la UI.
 pub fn forward(bus: &EventBus, app: AppHandle) {
     bus.subscribe(move |event| {
         if let Some(payload) = usage_event(event)
@@ -44,7 +51,7 @@ mod tests {
     use orchestator_core::domain::{Session, UsageTotals};
 
     #[test]
-    fn only_usage_events_are_forwarded() {
+    fn only_telemetry_events_are_forwarded() {
         let (sid, pid) = (SessionId::new(), ProjectId::new());
         let ev = DomainEvent::UsageRecorded {
             session_id: sid,
@@ -58,5 +65,10 @@ mod tests {
 
         let ended = DomainEvent::SessionEnded(Session::start(pid, "x".into(), chrono::Utc::now()));
         assert!(usage_event(&ended).is_none());
+        let tools = DomainEvent::ToolsRecorded {
+            session_id: sid,
+            project_id: pid,
+        };
+        assert_eq!(usage_event(&tools).unwrap().session_id, sid);
     }
 }

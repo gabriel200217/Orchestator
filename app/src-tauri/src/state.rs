@@ -10,7 +10,7 @@ use orchestator_core::events::EventBus;
 use orchestator_core::ports::{Clock, SessionRepo, SystemClock};
 use orchestator_core::registry::AgentRegistry;
 use orchestator_core::services::{
-    DashboardService, ProjectService, SessionDeps, SessionService, TelemetryService,
+    DashboardService, ProjectService, SessionDeps, SessionService, TelemetryService, ToolService,
 };
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
@@ -29,6 +29,7 @@ pub struct AppState {
     pub agents: Arc<AgentRegistry>,
     pub telemetry: Arc<TelemetryService>,
     pub events: Arc<EventBus>,
+    pub tools: Arc<ToolService>,
 }
 
 impl AppState {
@@ -46,7 +47,7 @@ impl AppState {
         let pricing = Arc::new(TomlPricing::load_or_create(&data_dir.join(PRICING_FILE)));
         let telemetry = Arc::new(TelemetryService::new(
             usage_repo,
-            tool_repo,
+            tool_repo.clone(),
             pricing,
             events.clone(),
         ));
@@ -57,6 +58,12 @@ impl AppState {
         agents.register(Arc::new(CommandAgent::default_shell()))?;
         agents.register(Arc::new(ClaudeCodeAgent::new(claude_root)))?;
         let agents = Arc::new(agents);
+        let tools = Arc::new(ToolService::new(
+            project_repo.clone(),
+            tool_repo,
+            agents.clone(),
+            events.clone(),
+        ));
 
         let sessions = SessionService::new(SessionDeps {
             projects: project_repo.clone(),
@@ -76,6 +83,7 @@ impl AppState {
             agents,
             telemetry,
             events,
+            tools,
         })
     }
 }
@@ -116,5 +124,7 @@ mod tests {
             .project_time(&p.id, &chrono::Local::now())
             .unwrap();
         assert_eq!(today.sessions, 0);
+        assert!(agents[1].has_telemetry && !agents[0].has_telemetry);
+        assert_eq!(state.tools.backfill().unwrap(), 0);
     }
 }
