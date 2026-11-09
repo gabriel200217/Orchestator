@@ -40,3 +40,39 @@ pub trait UsageRepo: Send + Sync {
         since: DateTime<Utc>,
     ) -> CoreResult<UsageTotals>;
 }
+
+/// Segmento activo de una sesión, con el proyecto al que pertenece.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveSpan {
+    pub project_id: ProjectId,
+    pub start: DateTime<Utc>,
+    pub end: DateTime<Utc>,
+}
+
+/// Sesión contable (no incluye arranques fallidos). `ended_at = None` = en curso.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionSpan {
+    pub project_id: ProjectId,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+}
+
+/// Costo de un mensaje en el instante en que ocurrió.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsagePoint {
+    pub project_id: ProjectId,
+    pub ts: DateTime<Utc>,
+    pub cost_usd: f64,
+}
+
+/// Lecturas crudas por rango para agregaciones (dashboard).
+pub trait ActivityRepo: Send + Sync {
+    /// Segmentos activos que se solapan con `[from, to)`.
+    fn active_spans(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> CoreResult<Vec<ActiveSpan>>;
+    /// Sesiones contables que se solapan con `[from, to)`. Excluye arranques
+    /// fallidos (`ended_at` presente, `total_secs = 0` y sin código de salida).
+    fn session_spans(&self, from: DateTime<Utc>, to: DateTime<Utc>)
+    -> CoreResult<Vec<SessionSpan>>;
+    /// Mensajes con uso cuyo `ts` está en `[from, to)`.
+    fn usage_points(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> CoreResult<Vec<UsagePoint>>;
+}

@@ -463,3 +463,51 @@ impl TelemetrySource for FakeSource {
         Ok(self.0.queue.lock().unwrap().pop_front().unwrap_or_default())
     }
 }
+
+use crate::ports::{ActiveSpan, ActivityRepo, SessionSpan, UsagePoint};
+
+/// Repo de actividad en memoria. Aplica los mismos filtros de rango que el real;
+/// la exclusión de arranques fallidos es cosa del repo real (aquí no hay sesiones).
+#[derive(Default)]
+pub struct FakeActivityRepo {
+    pub spans: Mutex<Vec<ActiveSpan>>,
+    pub sessions: Mutex<Vec<SessionSpan>>,
+    pub usage: Mutex<Vec<UsagePoint>>,
+}
+
+impl ActivityRepo for FakeActivityRepo {
+    fn active_spans(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> CoreResult<Vec<ActiveSpan>> {
+        Ok(self
+            .spans
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.end > from && s.start < to)
+            .cloned()
+            .collect())
+    }
+    fn session_spans(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> CoreResult<Vec<SessionSpan>> {
+        Ok(self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.started_at < to && s.ended_at.is_none_or(|e| e > from))
+            .cloned()
+            .collect())
+    }
+    fn usage_points(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> CoreResult<Vec<UsagePoint>> {
+        Ok(self
+            .usage
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|u| u.ts >= from && u.ts < to)
+            .cloned()
+            .collect())
+    }
+}
