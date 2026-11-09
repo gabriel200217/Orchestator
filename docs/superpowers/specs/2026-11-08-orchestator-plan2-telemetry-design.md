@@ -19,7 +19,7 @@ El plan 1 dejó la app funcionando: proyectos, terminales en pestañas y tiempo 
   - `input_tokens` y `output_tokens`;
   - `cache_read_input_tokens` y `cache_creation_input_tokens`;
   - `cache_creation.{ephemeral_1h_input_tokens, ephemeral_5m_input_tokens}`.
-  Los bloques `content[].type == "tool_use"` cuentan como llamadas a herramientas.
+  Cada línea lleva un solo bloque de `content`, y las líneas de un mismo mensaje aparecen intercaladas con líneas `user` (resultados de herramientas); su `usage` es idéntico en todas. Por eso los tokens se toman de la primera línea de cada mensaje, y el conteo de `tool_use` queda fuera de este plan (necesita su propia tabla por `tool_use` id).
 - **Duplicados:** un mismo `message.id` aparece en varias líneas (hasta 7 observadas), así que la deduplicación por `message.id` es obligatoria.
 - **Flags del CLI:**
   - `--session-id <uuid>`: id de sesión explícito.
@@ -31,8 +31,8 @@ El plan 1 dejó la app funcionando: proyectos, terminales en pestañas y tiempo 
 
 ### Núcleo (`orchestator-core`)
 **Dominio**
-- `AgentUsage { session_id, message_id: String, model: String, input: i64, output: i64, cache_read: i64, cache_write_5m: i64, cache_write_1h: i64, tool_calls: i64, sidechain: bool, cost_usd: f64, priced: bool, ts: DateTime<Utc> }`.
-- `UsageTotals { input, output, cache_read, cache_write_5m, cache_write_1h, tool_calls, cost_usd: f64, unpriced_messages: i64, messages: i64 }`.
+- `AgentUsage { session_id, message_id: String, model: String, input: i64, output: i64, cache_read: i64, cache_write_5m: i64, cache_write_1h: i64, sidechain: bool, cost_usd: f64, priced: bool, ts: DateTime<Utc> }`.
+- `UsageTotals { input, output, cache_read, cache_write_5m, cache_write_1h, cost_usd: f64, unpriced_messages: i64, messages: i64 }`.
 - `Session` gana `resumed_from: Option<SessionId>`.
 
 **Puertos**
@@ -107,7 +107,7 @@ El plan 1 dejó la app funcionando: proyectos, terminales en pestañas y tiempo 
 ### Persistencia (`orchestator-sqlite`)
 **Migración `003_usage.sql`**
 - Añade `ALTER TABLE sessions ADD COLUMN resumed_from TEXT`.
-- Crea `agent_usage(message_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), model, input, output, cache_read, cache_write_5m, cache_write_1h, tool_calls, sidechain, cost_usd REAL, priced INTEGER, ts INTEGER)`.
+- Crea `agent_usage(message_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), model, input, output, cache_read, cache_write_5m, cache_write_1h, sidechain, cost_usd REAL, priced INTEGER, ts INTEGER)`.
 - Crea el índice `(session_id)`.
 
 **`SqliteUsageRepo`**
