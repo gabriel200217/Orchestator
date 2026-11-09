@@ -9,7 +9,7 @@ use crate::activity::COUNTED;
 use crate::db::{Db, conv_err, storage};
 use crate::time::{from_ms, to_ms};
 
-const COLS: &str = "id, project_id, agent_id, started_at, ended_at, total_secs, active_secs, exit_code, resumed_from";
+pub(crate) const COLS: &str = "id, project_id, agent_id, started_at, ended_at, total_secs, active_secs, exit_code, resumed_from";
 
 pub struct SqliteSessionRepo {
     db: Arc<Db>,
@@ -21,7 +21,7 @@ impl SqliteSessionRepo {
     }
 }
 
-fn row_to_session(r: &Row<'_>) -> rusqlite::Result<Session> {
+pub(crate) fn row_to_session(r: &Row<'_>) -> rusqlite::Result<Session> {
     let id: String = r.get(0)?;
     let project_id: String = r.get(1)?;
     let ended: Option<i64> = r.get(4)?;
@@ -84,6 +84,17 @@ impl SessionRepo for SqliteSessionRepo {
             return Err(CoreError::NotFound(format!("sesión {}", s.id)));
         }
         Ok(())
+    }
+
+    fn find(&self, id: &SessionId) -> CoreResult<Option<Session>> {
+        let conn = self.db.conn();
+        let mut stmt = conn
+            .prepare(&format!("SELECT {COLS} FROM sessions WHERE id = ?1"))
+            .map_err(storage)?;
+        let mut rows = stmt
+            .query_map([id.to_string()], row_to_session)
+            .map_err(storage)?;
+        rows.next().transpose().map_err(storage)
     }
 
     fn replace_segments(&self, id: &SessionId, segments: &[ActivitySegment]) -> CoreResult<()> {

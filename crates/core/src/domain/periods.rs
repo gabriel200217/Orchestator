@@ -38,6 +38,17 @@ pub fn start_of_month<Tz: TimeZone>(now: &DateTime<Tz>) -> DateTime<Utc> {
     local_midnight(&now.timezone(), month_start_date(now.date_naive()))
 }
 
+/// `[medianoche de hace days-1 días, medianoche de mañana)` en hora local, en UTC.
+pub fn day_range<Tz: TimeZone>(now: &DateTime<Tz>, days: u32) -> (DateTime<Utc>, DateTime<Utc>) {
+    let tz = now.timezone();
+    let today = now.date_naive();
+    let first = today - Days::new(u64::from(days.saturating_sub(1)));
+    (
+        local_midnight(&tz, first),
+        local_midnight(&tz, today + Days::new(1)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +111,11 @@ mod tests {
             local_midnight(&tokyo, date(2026, 11, 9)),
             utc(2026, 11, 8, 15)
         );
+    }
+
+    #[test]
+    fn day_range_covers_whole_local_days() {
+        let (from, to) = day_range(&bogota(2026, 11, 9, 15, 30), 7);
+        assert_eq!((from, to), (utc(2026, 11, 3, 5), utc(2026, 11, 10, 5)));
     }
 }

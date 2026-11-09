@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { formatCost, formatDuration, formatTokens, totalTokens } from "../format";
-import type { Session } from "../types";
+import type { Session, SessionRow } from "../types";
+import { ToolTable } from "./ToolTable";
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -21,6 +23,16 @@ export function MetricsPanel({ projectId }: { projectId: string }) {
   const time = useQuery({ queryKey: ["time", projectId], queryFn: () => api.projectTime(projectId), refetchInterval: 30_000 });
   const usage = useQuery({ queryKey: ["usage", "project", projectId], queryFn: () => api.projectUsage(projectId), refetchInterval: 30_000 });
   const sessions = useQuery({ queryKey: ["sessions", projectId], queryFn: () => api.projectSessions(projectId), refetchInterval: 30_000 });
+  const agents = useQuery({ queryKey: ["agents"], queryFn: api.listAgents });
+  const withTelemetry = new Set((agents.data ?? []).filter((a) => a.hasTelemetry).map((a) => a.id));
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const t = time.data;
   const u = usage.data;
   const error = time.error ?? usage.error ?? sessions.error;
@@ -44,22 +56,59 @@ export function MetricsPanel({ projectId }: { projectId: string }) {
       {error && <p className="error">{String(error)}</p>}
       <table className="sessions">
         <thead>
-          <tr><th>Inicio</th><th>Agente</th><th>Activo</th><th>Total</th><th>Tokens</th><th>Costo</th><th>Estado</th></tr>
+          <tr><th aria-label="Herramientas" /><th>Inicio</th><th>Agente</th><th>Activo</th><th>Total</th><th>Tokens</th><th>Costo</th><th>Estado</th></tr>
         </thead>
         <tbody>
           {(sessions.data ?? []).map((s) => (
-            <tr key={s.id}>
-              <td>{new Date(s.startedAt).toLocaleString()}</td>
-              <td>{s.agentId}{s.resumedFrom ? " ↻" : ""}</td>
-              <td>{formatDuration(s.activeSecs)}</td>
-              <td>{formatDuration(s.totalSecs)}</td>
-              <td>{s.usage.messages > 0 ? formatTokens(totalTokens(s.usage)) : "—"}</td>
-              <td>{s.usage.messages > 0 ? formatCost(s.usage.costUsd) : "—"}</td>
-              <td>{status(s)}</td>
-            </tr>
+            <SessionRows key={s.id} s={s} expandable={withTelemetry.has(s.agentId)} open={open.has(s.id)} onToggle={() => toggle(s.id)} />
           ))}
         </tbody>
       </table>
     </section>
+  );
+}
+
+function SessionTools({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ["tools", "session", id], queryFn: () => api.sessionTools(id) });
+  if (q.isPending) return <p className="muted">Cargando…</p>;
+  if (q.error) return <p className="error">{String(q.error)}</p>;
+  if (q.data.length === 0) return <p className="muted">Sin llamadas a herramientas.</p>;
+  return <ToolTable stats={q.data} />;
+}
+
+interface RowsProps {
+  s: SessionRow;
+  expandable: boolean;
+  open: boolean;
+  onToggle: () => void;
+}
+
+function SessionRows({ s, expandable, open, onToggle }: RowsProps) {
+  return (
+    <>
+      <tr>
+        <td>
+          {expandable && (
+            <button className="expand" aria-expanded={open} aria-label={open ? "Ocultar herramientas" : "Ver herramientas"} onClick={onToggle}>
+              {open ? "▾" : "▸"}
+            </button>
+          )}
+        </td>
+        <td>{new Date(s.startedAt).toLocaleString()}</td>
+        <td>{s.agentId}{s.resumedFrom ? " ↻" : ""}</td>
+        <td>{formatDuration(s.activeSecs)}</td>
+        <td>{formatDuration(s.totalSecs)}</td>
+        <td>{s.usage.messages > 0 ? formatTokens(totalTokens(s.usage)) : "—"}</td>
+        <td>{s.usage.messages > 0 ? formatCost(s.usage.costUsd) : "—"}</td>
+        <td>{status(s)}</td>
+      </tr>
+      {open && (
+        <tr className="tools-row">
+          <td colSpan={8}>
+            <SessionTools id={s.id} />
+          </td>
+        </tr>
+      )}
+    </>
   );
 }

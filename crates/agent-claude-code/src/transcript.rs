@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use orchestator_core::CoreResult;
-use orchestator_core::domain::{AgentUsage, SessionId};
-use orchestator_core::ports::TelemetrySource;
+use orchestator_core::domain::{AgentUsage, SessionId, ToolEvent, classify_tool};
+use orchestator_core::ports::{TelemetryBatch, TelemetrySource};
 use serde_json::Value;
 
 /// Carpeta de proyecto tal como la nombra Claude Code bajo `~/.claude/projects`:
@@ -24,6 +24,7 @@ pub struct ClaudeTranscriptSource {
     dir: PathBuf,
     offsets: HashMap<PathBuf, u64>,
     emitted: HashSet<String>,
+    emitted_tools: HashSet<String>,
 }
 
 impl ClaudeTranscriptSource {
@@ -33,6 +34,7 @@ impl ClaudeTranscriptSource {
             dir: projects_root.join(encode_project_dir(project_path)),
             offsets: HashMap::new(),
             emitted: HashSet::new(),
+            emitted_tools: HashSet::new(),
         }
     }
 
@@ -75,8 +77,8 @@ impl ClaudeTranscriptSource {
 }
 
 impl TelemetrySource for ClaudeTranscriptSource {
-    fn poll(&mut self) -> CoreResult<Vec<AgentUsage>> {
-        let mut out = Vec::new();
+    fn poll(&mut self) -> CoreResult<TelemetryBatch> {
+        let mut out = TelemetryBatch::default();
         for (path, sidechain) in self.files() {
             let lines = match self.read_new_lines(&path) {
                 Ok(lines) => lines,
@@ -87,12 +89,25 @@ impl TelemetrySource for ClaudeTranscriptSource {
             };
             for line in lines.iter().filter(|l| !l.trim().is_empty()) {
                 match parse_line(line, self.session_id, sidechain) {
-                    Ok(Some(usage)) => {
-                        if self.emitted.insert(usage.message_id.clone()) {
-                            out.push(usage);
+                    Ok(parsed) => {
+                        if let Some(usage) = parsed.usage
+                            && self.emitted.insert(usage.message_id.clone())
+                        {
+                            out.usage.push(usage);
+                        }
+                        for event in parsed.tools {
+                            let fresh = match &event {
+                                ToolEvent::Started { tool_use_id, .. } => {
+                                    self.emitted_tools.insert(tool_use_id.clone())
+                                }
+                                // El repo ignora finales repetidos.
+                                ToolEvent::Finished { .. } => true,
+                            };
+                            if fresh {
+                                out.tools.push(event);
+                            }
                         }
                     }
-                    Ok(None) => {}
                     Err(e) => eprintln!("telemetría: línea inválida en {}: {e}", path.display()),
                 }
             }
@@ -101,23 +116,89 @@ impl TelemetrySource for ClaudeTranscriptSource {
     }
 }
 
-/// Convierte una línea del transcript en uso, si es un mensaje del asistente con `usage`.
+/// Lo que aporta una línea del transcript.
+#[derive(Debug, Default)]
+pub(crate) struct ParsedLine {
+    pub usage: Option<AgentUsage>,
+    pub tools: Vec<ToolEvent>,
+}
+
 pub(crate) fn parse_line(
     line: &str,
     session_id: SessionId,
     sidechain: bool,
-) -> Result<Option<AgentUsage>, serde_json::Error> {
+) -> Result<ParsedLine, serde_json::Error> {
     let v: Value = serde_json::from_str(line)?;
-    if v.get("type").and_then(Value::as_str) != Some("assistant") {
-        return Ok(None);
-    }
+    let sidechain = sidechain
+        || v.get("isSidechain")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let ts = line_ts(&v);
+    let blocks: &[Value] = v["message"]
+        .get("content")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    Ok(match v.get("type").and_then(Value::as_str) {
+        Some("assistant") => ParsedLine {
+            usage: usage_of(&v, session_id, sidechain, ts),
+            tools: blocks
+                .iter()
+                .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+                .filter_map(|b| {
+                    let id = b.get("id").and_then(Value::as_str)?;
+                    let raw = b.get("name").and_then(Value::as_str)?;
+                    let (name, server, detail) =
+                        classify_tool(raw, b.get("input").unwrap_or(&Value::Null));
+                    Some(ToolEvent::Started {
+                        tool_use_id: id.to_owned(),
+                        session_id,
+                        name,
+                        server,
+                        detail,
+                        sidechain,
+                        ts,
+                    })
+                })
+                .collect(),
+        },
+        Some("user") => ParsedLine {
+            usage: None,
+            tools: blocks
+                .iter()
+                .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
+                .filter_map(|b| {
+                    let id = b.get("tool_use_id").and_then(Value::as_str)?;
+                    Some(ToolEvent::Finished {
+                        tool_use_id: id.to_owned(),
+                        ts,
+                        is_error: b.get("is_error").and_then(Value::as_bool) == Some(true),
+                    })
+                })
+                .collect(),
+        },
+        _ => ParsedLine::default(),
+    })
+}
+
+fn line_ts(v: &Value) -> DateTime<Utc> {
+    v.get("timestamp")
+        .and_then(Value::as_str)
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.with_timezone(&Utc))
+        .unwrap_or_else(Utc::now)
+}
+
+/// Uso de un mensaje del asistente, si trae `id` y `usage`.
+fn usage_of(
+    v: &Value,
+    session_id: SessionId,
+    sidechain: bool,
+    ts: DateTime<Utc>,
+) -> Option<AgentUsage> {
     let message = &v["message"];
-    let (Some(id), Some(usage)) = (
-        message.get("id").and_then(Value::as_str),
-        message.get("usage"),
-    ) else {
-        return Ok(None);
-    };
+    let id = message.get("id").and_then(Value::as_str)?;
+    let usage = message.get("usage")?;
     let n = |value: &Value, key: &str| value.get(key).and_then(Value::as_i64).unwrap_or(0);
     let (cache_write_5m, cache_write_1h) = match usage.get("cache_creation") {
         Some(c) if c.is_object() => (
@@ -126,13 +207,7 @@ pub(crate) fn parse_line(
         ),
         _ => (n(usage, "cache_creation_input_tokens"), 0),
     };
-    let ts = v
-        .get("timestamp")
-        .and_then(Value::as_str)
-        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-        .map(|d| d.with_timezone(&Utc))
-        .unwrap_or_else(Utc::now);
-    Ok(Some(AgentUsage {
+    Some(AgentUsage {
         session_id,
         message_id: id.to_owned(),
         model: message
@@ -145,14 +220,11 @@ pub(crate) fn parse_line(
         cache_read: n(usage, "cache_read_input_tokens"),
         cache_write_5m,
         cache_write_1h,
-        sidechain: sidechain
-            || v.get("isSidechain")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
+        sidechain,
         cost_usd: 0.0,
         priced: false,
         ts,
-    }))
+    })
 }
 
 #[cfg(test)]
@@ -252,7 +324,7 @@ mod tests {
     #[test]
     fn missing_transcript_yields_nothing() {
         let mut f = fx();
-        assert!(f.source.poll().unwrap().is_empty());
+        assert!(f.source.poll().unwrap().usage.is_empty());
     }
 
     #[test]
@@ -267,7 +339,7 @@ mod tests {
         .join("\n")
             + "\n";
         append(&main_file(&f), &text);
-        let got = f.source.poll().unwrap();
+        let got = f.source.poll().unwrap().usage;
         assert_eq!(got.len(), 2);
         let m1 = &got[0];
         assert_eq!(
@@ -285,7 +357,7 @@ mod tests {
         assert!(!m1.sidechain && !m1.priced);
         assert_eq!(m1.ts.to_rfc3339(), "2026-11-08T16:12:47.254+00:00");
         assert_eq!(got[1].cache_write_5m, 7);
-        assert!(f.source.poll().unwrap().is_empty());
+        assert!(f.source.poll().unwrap().usage.is_empty());
     }
 
     #[test]
@@ -294,9 +366,9 @@ mod tests {
         let line = assistant("m1", "claude-opus-5-5", 1, 1, 0, 0, 0, "text");
         let (head, tail) = line.split_at(20);
         append(&main_file(&f), head);
-        assert!(f.source.poll().unwrap().is_empty());
+        assert!(f.source.poll().unwrap().usage.is_empty());
         append(&main_file(&f), &format!("{tail}\n"));
-        assert_eq!(f.source.poll().unwrap().len(), 1);
+        assert_eq!(f.source.poll().unwrap().usage.len(), 1);
     }
 
     #[test]
@@ -314,7 +386,7 @@ mod tests {
                 assistant("s1", "claude-haiku-5-5", 4, 4, 0, 0, 0, "text")
             ),
         );
-        let got = f.source.poll().unwrap();
+        let got = f.source.poll().unwrap().usage;
         assert_eq!(got.len(), 1);
         assert!(got[0].sidechain);
         assert_eq!(got[0].model, "claude-haiku-5-5");
@@ -328,7 +400,7 @@ mod tests {
             assistant("m1", "claude-opus-5-5", 1, 1, 0, 0, 0, "text")
         );
         append(&main_file(&f), &text);
-        assert_eq!(f.source.poll().unwrap().len(), 1);
+        assert_eq!(f.source.poll().unwrap().usage.len(), 1);
     }
 
     #[test]
@@ -342,7 +414,146 @@ mod tests {
             } }
         })
         .to_string();
-        let u = parse_line(&line, SessionId::new(), false).unwrap().unwrap();
+        let u = parse_line(&line, SessionId::new(), false)
+            .unwrap()
+            .usage
+            .unwrap();
         assert_eq!((u.cache_write_5m, u.cache_write_1h), (9, 0));
+    }
+
+    fn tool_use_line(
+        msg: &str,
+        id: &str,
+        name: &str,
+        input: serde_json::Value,
+        ts: &str,
+    ) -> String {
+        json!({
+            "type": "assistant",
+            "timestamp": ts,
+            "message": {
+                "id": msg,
+                "model": "claude-opus-5-5",
+                "content": [{ "type": "tool_use", "id": id, "name": name, "input": input, "caller": {} }],
+                "usage": { "input_tokens": 1, "output_tokens": 1 }
+            }
+        })
+        .to_string()
+    }
+
+    fn tool_result_line(id: &str, ts: &str, is_error: Option<bool>) -> String {
+        let mut block =
+            json!({ "type": "tool_result", "tool_use_id": id, "content": "salida secreta" });
+        if let Some(e) = is_error {
+            block["is_error"] = json!(e);
+        }
+        json!({ "type": "user", "timestamp": ts, "message": { "role": "user", "content": [block] } })
+            .to_string()
+    }
+
+    #[test]
+    fn extracts_tool_calls_once_and_their_results() {
+        let mut f = fx();
+        let text = [
+            tool_use_line(
+                "m1",
+                "t1",
+                "Bash",
+                json!({ "command": "echo secreto" }),
+                "2026-11-09T10:00:00Z",
+            ),
+            // El mismo bloque repetido en otra línea del mismo mensaje.
+            tool_use_line(
+                "m1",
+                "t1",
+                "Bash",
+                json!({ "command": "echo secreto" }),
+                "2026-11-09T10:00:00Z",
+            ),
+            tool_result_line("t1", "2026-11-09T10:00:02Z", Some(true)),
+            tool_use_line(
+                "m2",
+                "t2",
+                "Skill",
+                json!({ "skill": "brainstorming" }),
+                "2026-11-09T10:00:03Z",
+            ),
+            tool_result_line("t2", "2026-11-09T10:00:04Z", None),
+        ]
+        .join("\n")
+            + "\n";
+        append(&main_file(&f), &text);
+        let batch = f.source.poll().unwrap();
+        assert_eq!(batch.usage.len(), 2);
+        let started: Vec<(&str, &str, Option<&str>)> = batch
+            .tools
+            .iter()
+            .filter_map(|e| match e {
+                ToolEvent::Started {
+                    tool_use_id,
+                    name,
+                    detail,
+                    ..
+                } => Some((tool_use_id.as_str(), name.as_str(), detail.as_deref())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            started,
+            vec![("t1", "Bash", None), ("t2", "Skill", Some("brainstorming"))]
+        );
+        let finished: Vec<(&str, bool)> = batch
+            .tools
+            .iter()
+            .filter_map(|e| match e {
+                ToolEvent::Finished {
+                    tool_use_id,
+                    is_error,
+                    ..
+                } => Some((tool_use_id.as_str(), *is_error)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(finished, vec![("t1", true), ("t2", false)]);
+        // Nada del input ni del resultado llega al lote.
+        assert!(!format!("{:?}", batch.tools).contains("secret"));
+        assert!(f.source.poll().unwrap().tools.is_empty());
+    }
+
+    #[test]
+    fn tool_calls_in_subagents_are_sidechain() {
+        let mut f = fx();
+        let sub = f
+            .dir
+            .join(f.id.to_string())
+            .join("subagents")
+            .join("agent-a1.jsonl");
+        append(
+            &sub,
+            &format!(
+                "{}\n",
+                tool_use_line("s1", "t9", "Read", json!({}), "2026-11-09T10:00:00Z")
+            ),
+        );
+        let batch = f.source.poll().unwrap();
+        match batch.tools.as_slice() {
+            [
+                ToolEvent::Started {
+                    sidechain,
+                    session_id,
+                    ..
+                },
+            ] => {
+                assert!(*sidechain);
+                assert_eq!(*session_id, f.id);
+            }
+            other => panic!("inesperado: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn user_lines_without_blocks_yield_nothing() {
+        let parsed = parse_line(&user_line(), SessionId::new(), false).unwrap();
+        assert!(parsed.usage.is_none() && parsed.tools.is_empty());
     }
 }

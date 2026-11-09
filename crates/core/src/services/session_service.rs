@@ -58,6 +58,32 @@ impl SessionService {
         })
     }
 
+    /// Primera sesión con conversación guardada, yendo hacia atrás por
+    /// `resumed_from` desde `from`. Una sesión que se cerró sin mandar ningún
+    /// mensaje no deja conversación (Claude Code no crea su transcript) y
+    /// continuarla fallaría: se salta y se continúa la anterior.
+    fn saved_conversation(
+        &self,
+        agent: &dyn crate::ports::AgentAdapter,
+        project: &crate::domain::Project,
+        from: SessionId,
+    ) -> CoreResult<SessionId> {
+        let mut seen = std::collections::HashSet::new();
+        let mut current = Some(from);
+        while let Some(id) = current {
+            if !seen.insert(id) {
+                break;
+            }
+            if agent.has_conversation(project, id) {
+                return Ok(id);
+            }
+            current = self.deps.sessions.find(&id)?.and_then(|s| s.resumed_from);
+        }
+        Err(CoreError::Validation(
+            "No hay conversación guardada que continuar".into(),
+        ))
+    }
+
     pub fn start(
         self: &Arc<Self>,
         project_id: &ProjectId,
@@ -89,6 +115,10 @@ impl SessionService {
                 agent.id()
             )));
         }
+        let resume_from = match resume_from {
+            Some(id) => Some(self.saved_conversation(agent.as_ref(), &project, id)?),
+            None => None,
+        };
 
         let now = self.deps.clock.now();
         let mut session = Session::start(project.id, agent.id().to_string(), now);
@@ -332,6 +362,7 @@ mod tests {
         usage: Arc<InMemoryUsageRepo>,
         tel: FakeTelemetry,
         log: EventLog,
+        empty: Arc<Mutex<std::collections::HashSet<SessionId>>>,
     }
 
     const SIZE: PtySize = PtySize { cols: 80, rows: 24 };
@@ -352,12 +383,14 @@ mod tests {
         .unwrap();
         projects.insert(&project).unwrap();
         let tel = FakeTelemetry::default();
+        let empty = Arc::new(Mutex::new(std::collections::HashSet::new()));
         let mut agents = AgentRegistry::new();
         agents
             .register(Arc::new(
                 StaticAgent::new("fake", "fake-agent")
                     .resumable()
-                    .with_telemetry(tel.clone()),
+                    .with_telemetry(tel.clone())
+                    .with_empty_sessions(empty.clone()),
             ))
             .unwrap();
         agents
@@ -371,6 +404,7 @@ mod tests {
         let usage = Arc::new(InMemoryUsageRepo::default());
         let telemetry = Arc::new(TelemetryService::new(
             usage.clone(),
+            Arc::new(InMemoryToolCallRepo::default()),
             Arc::new(FakePricing { per_token: 0.0 }),
             events.clone(),
         ));
@@ -396,6 +430,7 @@ mod tests {
             usage,
             tel,
             log,
+            empty,
         }
     }
 
@@ -610,6 +645,9 @@ mod tests {
             }
             self.inner.update(s)
         }
+        fn find(&self, id: &SessionId) -> CoreResult<Option<Session>> {
+            self.inner.find(id)
+        }
         fn replace_segments(&self, id: &SessionId, segs: &[ActivitySegment]) -> CoreResult<()> {
             self.inner.replace_segments(id, segs)
         }
@@ -772,6 +810,61 @@ mod tests {
             ]
         );
         assert_eq!(f.repo.get(&second.id).unwrap().resumed_from, Some(first.id));
+    }
+
+    fn resume(f: &Fx, from: SessionId) -> CoreResult<Session> {
+        f.svc
+            .start(&f.project.id, None, Some(from), SIZE, f.sink.clone())
+    }
+
+    #[test]
+    fn resume_skips_sessions_that_saved_no_conversation() {
+        // a (con conversación) → b (cerrada sin mensajes) → c (cerrada sin mensajes).
+        let f = fx();
+        let a = start(&f);
+        f.svc.close(&a.id).unwrap();
+        let b = resume(&f, a.id).unwrap();
+        f.svc.close(&b.id).unwrap();
+        let c = resume(&f, b.id).unwrap();
+        f.svc.close(&c.id).unwrap();
+        f.empty.lock().unwrap().extend([b.id, c.id]);
+
+        let d = resume(&f, c.id).unwrap();
+        assert_eq!(d.resumed_from, Some(a.id));
+        assert_eq!(f.repo.get(&d.id).unwrap().resumed_from, Some(a.id));
+        assert_eq!(
+            f.pty.last().spec.args,
+            vec![
+                "--session".to_string(),
+                d.id.to_string(),
+                "--resume".into(),
+                a.id.to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn resume_without_any_saved_conversation_is_a_clear_error() {
+        let f = fx();
+        let a = start(&f);
+        f.svc.close(&a.id).unwrap();
+        let b = resume(&f, a.id).unwrap();
+        f.svc.close(&b.id).unwrap();
+        f.empty.lock().unwrap().extend([a.id, b.id]);
+        let spawned = f.pty.count();
+        let sessions = f.repo.list_by_project(&f.project.id, 100).unwrap().len();
+
+        match resume(&f, b.id) {
+            Err(CoreError::Validation(msg)) => {
+                assert_eq!(msg, "No hay conversación guardada que continuar")
+            }
+            other => panic!("se esperaba un error de validación: {other:?}"),
+        }
+        assert_eq!(f.pty.count(), spawned);
+        assert_eq!(
+            f.repo.list_by_project(&f.project.id, 100).unwrap().len(),
+            sessions
+        );
     }
 
     #[test]

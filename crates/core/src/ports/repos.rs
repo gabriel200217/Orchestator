@@ -2,7 +2,8 @@ use chrono::{DateTime, Utc};
 
 use crate::CoreResult;
 use crate::domain::{
-    ActivitySegment, AgentUsage, Project, ProjectId, Session, SessionId, UsageTotals,
+    ActivitySegment, AgentUsage, Project, ProjectId, Session, SessionId, ToolCall, ToolEvent,
+    UsageTotals,
 };
 
 pub trait ProjectRepo: Send + Sync {
@@ -18,6 +19,7 @@ pub trait SessionRepo: Send + Sync {
     fn insert(&self, session: &Session) -> CoreResult<()>;
     /// Actualiza ended_at, total_secs, active_secs y exit_code. NotFound si no existe.
     fn update(&self, session: &Session) -> CoreResult<()>;
+    fn find(&self, id: &SessionId) -> CoreResult<Option<Session>>;
     fn replace_segments(&self, id: &SessionId, segments: &[ActivitySegment]) -> CoreResult<()>;
     fn segments(&self, id: &SessionId) -> CoreResult<Vec<ActivitySegment>>;
     /// Más recientes primero.
@@ -73,4 +75,22 @@ pub trait ActivityRepo: Send + Sync {
     -> CoreResult<Vec<SessionSpan>>;
     /// Mensajes con uso cuyo `ts` está en `[from, to)`.
     fn usage_points(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> CoreResult<Vec<UsagePoint>>;
+}
+
+pub trait ToolCallRepo: Send + Sync {
+    /// `Started` → inserta si no existe; `Finished` → completa si seguía sin resultado.
+    /// Devuelve cuántas filas cambiaron.
+    fn record(&self, events: &[ToolEvent]) -> CoreResult<usize>;
+    /// Llamadas de una sesión, por hora de inicio.
+    fn session_calls(&self, session_id: &SessionId) -> CoreResult<Vec<ToolCall>>;
+    /// Llamadas con `started_at` en `[from, to)`, opcionalmente de un proyecto.
+    fn range_calls(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+        project_id: Option<&ProjectId>,
+    ) -> CoreResult<Vec<ToolCall>>;
+    /// Sesiones cerradas cuyas herramientas aún no se leyeron.
+    fn unscanned_sessions(&self) -> CoreResult<Vec<Session>>;
+    fn mark_scanned(&self, session_id: &SessionId) -> CoreResult<()>;
 }

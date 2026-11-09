@@ -121,6 +121,20 @@ fn resumed_from_roundtrips() {
 }
 
 #[test]
+fn find_returns_the_session_or_none() {
+    let (repo, p) = setup();
+    let mut s = session(&p, 0, 0, 0);
+    s.resumed_from = Some(orchestator_core::domain::SessionId::new());
+    repo.insert(&s).unwrap();
+    assert_eq!(repo.find(&s.id).unwrap(), Some(s));
+    assert_eq!(
+        repo.find(&orchestator_core::domain::SessionId::new())
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
 fn list_by_project_hides_failed_starts() {
     let (repo, p) = setup();
     let mut failed = session(&p, 0, 0, 0);

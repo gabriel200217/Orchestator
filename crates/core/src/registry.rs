@@ -37,6 +37,7 @@ impl AgentRegistry {
                 id: a.id().to_string(),
                 name: a.name().to_string(),
                 supports_resume: a.supports_resume(),
+                has_telemetry: a.has_telemetry(),
             })
             .collect()
     }
@@ -67,6 +68,18 @@ mod tests {
         r.register(Arc::new(StaticAgent::new("b", "b").resumable()))
             .unwrap();
         let flags: Vec<bool> = r.list().into_iter().map(|a| a.supports_resume).collect();
+        assert_eq!(flags, vec![false, true]);
+    }
+
+    #[test]
+    fn list_reports_telemetry_support() {
+        let mut r = AgentRegistry::new();
+        r.register(Arc::new(StaticAgent::new("a", "a"))).unwrap();
+        r.register(Arc::new(
+            StaticAgent::new("b", "b").with_telemetry(crate::testing::FakeTelemetry::default()),
+        ))
+        .unwrap();
+        let flags: Vec<bool> = r.list().into_iter().map(|a| a.has_telemetry).collect();
         assert_eq!(flags, vec![false, true]);
     }
 
