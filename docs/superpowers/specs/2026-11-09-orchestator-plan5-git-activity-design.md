@@ -98,8 +98,9 @@ Puerto `SessionPendingRepo { save(session_id, &LineDelta), get_many(&[SessionId]
 - **Suscripción al bus:** con `SessionStarted` y `SessionEnded` solo encola un trabajo (el bus prohíbe bloquear). Un hilo `git-worker` lanzado en `lib.rs` llama a `GitService::run_next()` en bucle (cola con `Mutex<VecDeque>` + `Condvar`).
 - **Inicio:** si el proyecto es un repo, guarda `pending()` en `starts`.
 - **Cierre:** si hay foto inicial, toma `pending()`, calcula `pending_delta`, la guarda, quita la foto de `starts` y publica `DomainEvent::GitRecorded { session_id, project_id }`. Sin foto inicial (repo inexistente, o la app se reinició durante la sesión) no guarda nada. Un error de git se registra como warning y la sesión queda con el delta desconocido.
-- Los trabajos de una misma sesión se procesan en orden, porque la cola es FIFO y hay un solo hilo. Si `SessionEnded` llega antes de que se procese `SessionStarted` (proceso que termina al instante), la foto inicial se toma primero de todos modos.
-- **`session_git(project_id, session_ids) -> Vec<SessionGit>`:**
+- Los trabajos se procesan en orden, porque la cola es FIFO. Si `SessionEnded` se publica antes que `SessionStarted` (un proceso que termina al instante), el inicio ve que la sesión ya está cerrada en el repo y no toma la foto, para no dejarla huérfana en memoria.
+- Al salir de la app (`RunEvent::Exit`), después de `close_all`, se llama a `GitService::drain()` para procesar en el acto los cierres pendientes.
+- **`session_git(project_id, limit) -> Vec<SessionGit>`** (las sesiones de `list_by_project(project_id, limit)`):
   - Si el proyecto no es un repo, devuelve `has_repo = false` para todas.
   - Si lo es, hace un solo `commits(path, min(started_at), max(ended_at o ahora))`, asigna cada commit a cada sesión que lo contiene (con `commits_in`), agrega con `aggregate_commits` y añade el `pending` guardado.
 - **`git_stats(project_id: Option<ProjectId>, days) -> GitReport`:**
@@ -121,15 +122,15 @@ pub struct SessionGit {
 ### App (`app/src-tauri`)
 - `state.rs` crea `GitCli`, `SqliteSessionPendingRepo` y `GitService`, y suscribe el servicio al bus.
 - `lib.rs` lanza el hilo `git-worker`.
-- Comandos `session_git(project_id, session_ids)` y `git_stats(days, project_id?)`. Son `async` y usan `tauri::async_runtime::spawn_blocking`, porque ejecutan git y no deben bloquear el hilo principal.
-- `usage_events.rs` reenvía `GitRecorded` a la UI como el resto de eventos, para invalidar las consultas `git`.
+- Comandos `session_git(project_id)` (las mismas 20 sesiones que `project_sessions`) y `git_stats(days, project_id?)`. Se declaran con `#[tauri::command(async)]`, como `session_start`, para que git no corra en el hilo principal.
+- `usage_events.rs` reenvía `GitRecorded` por el mismo evento `usage://recorded`; la UI invalida también las consultas `["git"]`.
 
 ## Frontend (`app/src`)
 - `types.ts` / `api.ts`: `SessionGit`, `GitStats`, `LineDelta`, `GitReport`; `api.sessionGit`, `api.gitStats`.
 - `git.ts` (funciones puras con vitest): `formatGitCell(SessionGit) -> { text, title }` y `sumStats(GitStats[])`.
   - Ejemplo de `text`: `2 commits · +120 −30 · sin commit +40 −5`. Muestra `—` si no hay nada, y `sin commit ?` si el delta es desconocido y hubo commits.
   - `title` lleva una línea por autor.
-- **Historial (`MetricsPanel`):** columna **Git** después de Costo, en todas las sesiones (no depende del agente). Una consulta `["git", "sessions", projectId, ids]` para todas las filas, con refresco cada 30 s e invalidada por `GitRecorded`. Si `hasRepo` es falso en todas, la columna no aparece. El `colSpan` de la fila de herramientas pasa a 9.
+- **Historial (`MetricsPanel`):** columna **Git** después de Costo, en todas las sesiones (no depende del agente). Una consulta `["git", "sessions", projectId]` para todas las filas, con refresco cada 30 s e invalidada por `GitRecorded`. Si `hasRepo` es falso en todas, la columna no aparece. El `colSpan` de la fila de herramientas pasa a 9.
 - **Panel del proyecto, bloque "Git"** (componente `GitPanel`):
   - Selector 7/30/90 días (7 por defecto, recordado en `localStorage` con try/catch).
   - Tarjetas `Stat` con Commits, Archivos, +líneas y −líneas.
