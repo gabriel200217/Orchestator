@@ -2,9 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use orchestator_core::CoreError;
-use orchestator_core::domain::{
-    ActivitySegment, NewProject, Project, ProjectId, Session, TimeTotals,
-};
+use orchestator_core::domain::{ActivitySegment, NewProject, Project, ProjectId, Session};
 use orchestator_core::ports::{ProjectRepo, SessionRepo};
 use orchestator_sqlite::{Db, SqliteProjectRepo, SqliteSessionRepo};
 
@@ -94,33 +92,6 @@ fn replace_segments_overwrites() {
     ];
     repo.replace_segments(&s.id, &new).unwrap();
     assert_eq!(repo.segments(&s.id).unwrap(), new.to_vec());
-}
-
-#[test]
-fn time_totals_respects_since() {
-    let (repo, p) = setup();
-    repo.insert(&session(&p, 0, 100, 40)).unwrap();
-    repo.insert(&session(&p, 1000, 50, 10)).unwrap();
-    assert_eq!(
-        repo.time_totals(&p.id, t(0)).unwrap(),
-        TimeTotals {
-            total_secs: 150,
-            active_secs: 50,
-            sessions: 2
-        }
-    );
-    assert_eq!(
-        repo.time_totals(&p.id, t(500)).unwrap(),
-        TimeTotals {
-            total_secs: 50,
-            active_secs: 10,
-            sessions: 1
-        }
-    );
-    assert_eq!(
-        repo.time_totals(&ProjectId::new(), t(0)).unwrap(),
-        TimeTotals::default()
-    );
 }
 
 #[test]

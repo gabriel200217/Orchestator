@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
-use orchestator_core::domain::{ActivitySegment, ProjectId, Session, SessionId, TimeTotals};
+use orchestator_core::domain::{ActivitySegment, ProjectId, Session, SessionId};
 use orchestator_core::ports::SessionRepo;
 use orchestator_core::{CoreError, CoreResult};
 use rusqlite::{Row, params};
@@ -141,24 +140,6 @@ impl SessionRepo for SqliteSessionRepo {
             .collect::<Result<Vec<_>, _>>()
             .map_err(storage)?;
         Ok(sessions)
-    }
-
-    fn time_totals(&self, project_id: &ProjectId, since: DateTime<Utc>) -> CoreResult<TimeTotals> {
-        self.db
-            .conn()
-            .query_row(
-                "SELECT COALESCE(SUM(total_secs), 0), COALESCE(SUM(active_secs), 0), COUNT(*)
-                 FROM sessions WHERE project_id = ?1 AND started_at >= ?2",
-                params![project_id.to_string(), to_ms(since)],
-                |r| {
-                    Ok(TimeTotals {
-                        total_secs: r.get(0)?,
-                        active_secs: r.get(1)?,
-                        sessions: r.get(2)?,
-                    })
-                },
-            )
-            .map_err(storage)
     }
 
     fn close_dangling(&self) -> CoreResult<usize> {

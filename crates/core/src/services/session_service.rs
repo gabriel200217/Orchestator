@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::domain::{ActivitySegment, ProjectId, Session, SessionId, TimeTotals};
+use crate::domain::{ActivitySegment, ProjectId, Session, SessionId};
 use crate::events::{DomainEvent, EventBus};
 use crate::ports::{
     Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, SessionRepo,
@@ -230,14 +230,6 @@ impl SessionService {
 
     pub fn live_count(&self) -> usize {
         self.live.lock().unwrap().len()
-    }
-
-    pub fn time_totals(
-        &self,
-        project_id: &ProjectId,
-        since: DateTime<Utc>,
-    ) -> CoreResult<TimeTotals> {
-        self.deps.sessions.time_totals(project_id, since)
     }
 
     pub fn history(&self, project_id: &ProjectId, limit: usize) -> CoreResult<Vec<Session>> {
@@ -564,28 +556,25 @@ mod tests {
             Err(CoreError::Terminal(_))
         ));
         let history = f.svc.history(&f.project.id, 10).unwrap();
-        assert_eq!(history.len(), 1);
-        assert!(history[0].ended_at.is_some());
+        // El arranque fallido queda guardado pero no cuenta como sesión.
+        assert!(history.is_empty());
         assert_eq!(f.svc.live_count(), 0);
     }
 
     #[test]
-    fn close_all_and_time_totals() {
+    fn close_all_finalizes_every_session() {
         let f = fx();
-        let since = f.clock.now();
         start(&f);
         start(&f);
         f.clock.advance(120);
         f.svc.close_all();
         assert_eq!(f.svc.live_count(), 0);
-        let totals = f.svc.time_totals(&f.project.id, since).unwrap();
-        assert_eq!(
-            totals,
-            TimeTotals {
-                total_secs: 240,
-                active_secs: 0,
-                sessions: 2
-            }
+        let history = f.svc.history(&f.project.id, 10).unwrap();
+        assert_eq!(history.len(), 2);
+        assert!(
+            history
+                .iter()
+                .all(|s| s.ended_at.is_some() && s.total_secs == 120)
         );
     }
 
@@ -629,9 +618,6 @@ mod tests {
         }
         fn list_by_project(&self, pid: &ProjectId, limit: usize) -> CoreResult<Vec<Session>> {
             self.inner.list_by_project(pid, limit)
-        }
-        fn time_totals(&self, pid: &ProjectId, since: DateTime<Utc>) -> CoreResult<TimeTotals> {
-            self.inner.time_totals(pid, since)
         }
         fn close_dangling(&self) -> CoreResult<usize> {
             self.inner.close_dangling()

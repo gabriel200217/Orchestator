@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 
 use crate::CoreResult;
 use crate::domain::{
-    ActivitySegment, AgentUsage, Project, ProjectId, Session, SessionId, TimeTotals, UsageTotals,
+    ActivitySegment, AgentUsage, Project, ProjectId, Session, SessionId, UsageTotals,
 };
 
 pub trait ProjectRepo: Send + Sync {
@@ -22,8 +22,6 @@ pub trait SessionRepo: Send + Sync {
     fn segments(&self, id: &SessionId) -> CoreResult<Vec<ActivitySegment>>;
     /// Más recientes primero.
     fn list_by_project(&self, project_id: &ProjectId, limit: usize) -> CoreResult<Vec<Session>>;
-    /// Suma de las sesiones del proyecto con `started_at >= since`.
-    fn time_totals(&self, project_id: &ProjectId, since: DateTime<Utc>) -> CoreResult<TimeTotals>;
     /// Cierra sesiones que quedaron abiertas por un crash:
     /// `ended_at = started_at + total_secs`. Devuelve cuántas cerró.
     fn close_dangling(&self) -> CoreResult<usize>;

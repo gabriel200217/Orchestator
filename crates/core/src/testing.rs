@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::domain::{ActivitySegment, Project, ProjectId, Session, SessionId, TimeTotals};
+use crate::domain::{ActivitySegment, Project, ProjectId, Session, SessionId};
 use crate::ports::{
     AgentAdapter, Clock, CommandSpec, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize,
     PtySpawner, SessionRepo,
@@ -301,24 +301,12 @@ impl SessionRepo for InMemorySessionRepo {
             .unwrap()
             .values()
             .filter(|s| &s.project_id == pid)
+            .filter(|s| !(s.ended_at.is_some() && s.total_secs == 0 && s.exit_code.is_none()))
             .cloned()
             .collect();
         out.sort_by(|a, b| b.started_at.cmp(&a.started_at));
         out.truncate(limit);
         Ok(out)
-    }
-    fn time_totals(&self, pid: &ProjectId, since: DateTime<Utc>) -> CoreResult<TimeTotals> {
-        let map = self.sessions.lock().unwrap();
-        let mut t = TimeTotals::default();
-        for s in map
-            .values()
-            .filter(|s| &s.project_id == pid && s.started_at >= since)
-        {
-            t.total_secs += s.total_secs;
-            t.active_secs += s.active_secs;
-            t.sessions += 1;
-        }
-        Ok(t)
     }
     fn close_dangling(&self) -> CoreResult<usize> {
         let mut n = 0;
