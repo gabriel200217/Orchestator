@@ -2,6 +2,7 @@ mod commands;
 mod periods;
 mod state;
 mod term_sink;
+mod usage_events;
 mod utf8_stream;
 
 use std::time::Duration;
@@ -15,12 +16,21 @@ const TELEMETRY_EVERY: Duration = Duration::from_secs(3);
 
 pub fn run() {
     tauri::Builder::default()
+        // Una sola instancia: relanzar la app enfoca la ventana existente.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let state = AppState::init(&dir)?;
             let sessions = state.sessions.clone();
             app.manage(state);
+            usage_events::forward(&app.state::<AppState>().events, app.handle().clone());
             // Persistencia periódica: un crash pierde como mucho 30 s de datos.
             std::thread::Builder::new()
                 .name("session-flush".into())
@@ -59,6 +69,8 @@ pub fn run() {
             commands::session_close,
             commands::project_time,
             commands::project_sessions,
+            commands::session_usage,
+            commands::project_usage,
         ])
         .build(tauri::generate_context!())
         .expect("error al construir Orchestator")

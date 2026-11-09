@@ -22,8 +22,6 @@ pub struct AppState {
     pub sessions: Arc<SessionService>,
     pub agents: Arc<AgentRegistry>,
     pub telemetry: Arc<TelemetryService>,
-    // Temporal: lo lee `usage_events::forward` (Task 10).
-    #[allow(dead_code)]
     pub events: Arc<EventBus>,
 }
 

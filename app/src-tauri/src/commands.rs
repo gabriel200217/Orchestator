@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use chrono::Local;
 use orchestator_core::CoreError;
-use orchestator_core::domain::{NewProject, Project, ProjectId, Session, SessionId, TimeTotals};
+use orchestator_core::domain::{
+    NewProject, Project, ProjectId, Session, SessionId, TimeTotals, UsageTotals,
+};
 use orchestator_core::ports::{AgentInfo, PtySize};
 use serde::Serialize;
 use tauri::State;
@@ -140,10 +142,57 @@ pub fn project_time(
     })
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageSummary {
+    pub today: UsageTotals,
+    pub week: UsageTotals,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRow {
+    #[serde(flatten)]
+    pub session: Session,
+    pub usage: UsageTotals,
+}
+
 #[tauri::command]
 pub fn project_sessions(
     state: State<'_, AppState>,
     project_id: ProjectId,
-) -> Result<Vec<Session>, String> {
-    state.sessions.history(&project_id, 20).map_err(err)
+) -> Result<Vec<SessionRow>, String> {
+    let sessions = state.sessions.history(&project_id, 20).map_err(err)?;
+    sessions
+        .into_iter()
+        .map(|session| {
+            Ok(SessionRow {
+                usage: state.telemetry.session_totals(&session.id).map_err(err)?,
+                session,
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn session_usage(state: State<'_, AppState>, id: SessionId) -> Result<UsageTotals, String> {
+    state.telemetry.session_totals(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn project_usage(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<UsageSummary, String> {
+    let now = Local::now();
+    Ok(UsageSummary {
+        today: state
+            .telemetry
+            .project_totals(&project_id, start_of_day(&now))
+            .map_err(err)?,
+        week: state
+            .telemetry
+            .project_totals(&project_id, start_of_week(&now))
+            .map_err(err)?,
+    })
 }
