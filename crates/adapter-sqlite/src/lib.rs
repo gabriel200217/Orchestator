@@ -4,10 +4,12 @@ mod db;
 mod projects;
 mod sessions;
 mod time;
+mod tools;
 mod usage;
 
 pub use activity::SqliteActivityRepo;
 pub use db::{Db, latest_version};
 pub use projects::SqliteProjectRepo;
 pub use sessions::SqliteSessionRepo;
+pub use tools::SqliteToolCallRepo;
 pub use usage::SqliteUsageRepo;
