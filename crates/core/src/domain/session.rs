@@ -14,6 +14,9 @@ pub struct Session {
     pub total_secs: i64,
     pub active_secs: i64,
     pub exit_code: Option<i32>,
+    /// Sesión cuya conversación continúa esta (si se reabrió con "continuar").
+    #[serde(default)]
+    pub resumed_from: Option<SessionId>,
 }
 
 impl Session {
@@ -27,6 +30,7 @@ impl Session {
             total_secs: 0,
             active_secs: 0,
             exit_code: None,
+            resumed_from: None,
         }
     }
 }
@@ -77,5 +81,13 @@ mod tests {
             end: t + Duration::seconds(90),
         };
         assert_eq!(seg.secs(), 90);
+    }
+
+    #[test]
+    fn start_has_no_resumed_from_and_serializes_it() {
+        let s = Session::start(ProjectId::new(), "x".into(), Utc::now());
+        assert_eq!(s.resumed_from, None);
+        let v = serde_json::to_value(&s).unwrap();
+        assert!(v.get("resumedFrom").unwrap().is_null());
     }
 }

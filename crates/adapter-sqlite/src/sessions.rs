@@ -35,6 +35,8 @@ fn row_to_session(r: &Row<'_>) -> rusqlite::Result<Session> {
         total_secs: r.get(5)?,
         active_secs: r.get(6)?,
         exit_code: r.get(7)?,
+        // columna real en la migración 003 (Task 5)
+        resumed_from: None,
     })
 }
 
