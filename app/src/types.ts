@@ -20,6 +20,7 @@ export interface AgentInfo {
   id: string;
   name: string;
   supportsResume: boolean;
+  hasTelemetry: boolean;
 }
 export interface Session {
   id: string;
@@ -92,4 +93,14 @@ export interface Dashboard {
   today: PeriodTotals;
   week: PeriodTotals;
   month: PeriodTotals;
+}
+export interface ToolStats {
+  name: string;
+  server: string | null;
+  detail: string | null;
+  calls: number;
+  errors: number;
+  unfinished: number;
+  totalMs: number;
+  avgMs: number;
 }

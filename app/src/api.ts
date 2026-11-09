@@ -10,6 +10,7 @@ import type {
   SessionRow,
   TermEvent,
   TimeSummary,
+  ToolStats,
   UsageEvent,
   UsageSummary,
   UsageTotals,
@@ -39,6 +40,8 @@ export const api = {
   sessionUsage: (id: string) => invoke<UsageTotals>("session_usage", { id }),
   projectUsage: (projectId: string) => invoke<UsageSummary>("project_usage", { projectId }),
   dashboard: (days: number) => invoke<Dashboard>("dashboard", { days }),
+  sessionTools: (id: string) => invoke<ToolStats[]>("session_tools", { id }),
+  toolStats: (days: number, projectId: string | null) => invoke<ToolStats[]>("tool_stats", { days, projectId }),
 };
 
 export function onUsage(handler: (e: UsageEvent) => void): Promise<UnlistenFn> {
