@@ -1,11 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, onUsage } from "./api";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { ProjectView } from "./components/ProjectView";
-import { TerminalTabs } from "./components/TerminalTabs";
+import { TerminalTabs, type ReopenMode } from "./components/TerminalTabs";
 import type { TerminalTab } from "./components/TerminalPane";
-import type { ProjectDto } from "./types";
+import type { ProjectDto, Session } from "./types";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -34,10 +34,33 @@ function Shell() {
     qc.invalidateQueries({ queryKey: ["sessions"] });
   }, [qc]);
 
+  // Consumo en vivo: cada evento invalida las consultas de uso y de sesiones.
+  useEffect(() => {
+    const unlisten = onUsage(() => {
+      qc.invalidateQueries({ queryKey: ["usage"] });
+      qc.invalidateQueries({ queryKey: ["sessions"] });
+    });
+    return () => {
+      unlisten.then((stop) => stop()).catch(() => {});
+    };
+  }, [qc]);
+
   const openAgent = (project: ProjectDto, agentId: string) => {
-    const agentName = agentList.find((a) => a.id === agentId)?.name ?? agentId;
+    const agent = agentList.find((a) => a.id === agentId);
     const key = crypto.randomUUID();
-    setTabs((t) => [...t, { key, projectId: project.id, agentId, title: `${project.name} · ${agentName}`, exited: false }]);
+    setTabs((t) => [
+      ...t,
+      {
+        key,
+        projectId: project.id,
+        agentId,
+        title: `${project.name} · ${agent?.name ?? agentId}`,
+        exited: false,
+        supportsResume: agent?.supportsResume ?? false,
+        sessionId: null,
+        resumeFrom: null,
+      },
+    ]);
     setActiveKey(key);
   };
 
@@ -49,11 +72,22 @@ function Shell() {
   };
 
   // Reabrir = nueva key → TerminalPane se vuelve a montar y lanza otra sesión.
-  const reopenTab = (key: string) => {
+  const reopenTab = (key: string, mode: ReopenMode) => {
     const fresh = crypto.randomUUID();
-    setTabs((t) => t.map((x) => (x.key === key ? { ...x, key: fresh, exited: false } : x)));
+    setTabs((t) =>
+      t.map((x) =>
+        x.key === key
+          ? { ...x, key: fresh, exited: false, sessionId: null, resumeFrom: mode === "continue" ? x.sessionId : null }
+          : x,
+      ),
+    );
     setActiveKey(fresh);
   };
+
+  const onStarted = useCallback((key: string, session: Session) => {
+    setTabs((t) => t.map((x) => (x.key === key ? { ...x, sessionId: session.id } : x)));
+    refreshMetrics();
+  }, [refreshMetrics]);
 
   const onExit = useCallback((key: string) => {
     setTabs((t) => t.map((x) => (x.key === key ? { ...x, exited: true } : x)));
@@ -76,7 +110,7 @@ function Shell() {
           onSelect={setActiveKey}
           onClose={closeTab}
           onReopen={reopenTab}
-          onStarted={refreshMetrics}
+          onStarted={onStarted}
           onExit={onExit}
         />
       </main>

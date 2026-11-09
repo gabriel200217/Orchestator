@@ -19,6 +19,7 @@ export interface NewProject {
 export interface AgentInfo {
   id: string;
   name: string;
+  supportsResume: boolean;
 }
 export interface Session {
   id: string;
@@ -29,6 +30,7 @@ export interface Session {
   totalSecs: number;
   activeSecs: number;
   exitCode: number | null;
+  resumedFrom: string | null;
 }
 export interface TimeTotals {
   totalSecs: number;
@@ -38,5 +40,26 @@ export interface TimeTotals {
 export interface TimeSummary {
   today: TimeTotals;
   week: TimeTotals;
+}
+export interface UsageTotals {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+  costUsd: number;
+  messages: number;
+  unpricedMessages: number;
+}
+export interface UsageSummary {
+  today: UsageTotals;
+  week: UsageTotals;
+}
+export interface SessionRow extends Session {
+  usage: UsageTotals;
+}
+export interface UsageEvent {
+  sessionId: string;
+  projectId: string;
 }
 export type TermEvent = { type: "output"; data: string } | { type: "exit"; code: number | null };

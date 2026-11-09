@@ -12,6 +12,9 @@ export interface TerminalTab {
   agentId: string;
   title: string;
   exited: boolean;
+  supportsResume: boolean;
+  sessionId: string | null;
+  resumeFrom: string | null;
 }
 
 interface Props {
@@ -61,7 +64,7 @@ export function TerminalPane({ tab, active, onStarted, onExit }: Props) {
     };
 
     api
-      .startSession(tab.projectId, tab.agentId, term.cols, term.rows, channel)
+      .startSession(tab.projectId, tab.agentId, tab.resumeFrom, term.cols, term.rows, channel)
       .then((s) => {
         if (disposed) {
           api.closeSession(s.id).catch(() => {});
