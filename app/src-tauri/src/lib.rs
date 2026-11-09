@@ -1,5 +1,4 @@
 mod commands;
-mod periods;
 mod state;
 mod term_sink;
 mod usage_events;

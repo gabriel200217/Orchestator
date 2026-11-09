@@ -10,9 +10,9 @@ use serde::Serialize;
 use tauri::State;
 use tauri::ipc::Channel;
 
-use crate::periods::{start_of_day, start_of_week};
 use crate::state::AppState;
 use crate::term_sink::{ChannelSink, TermEvent};
+use orchestator_core::domain::periods::{start_of_day, start_of_week};
 
 pub fn err(e: CoreError) -> String {
     e.to_string()
