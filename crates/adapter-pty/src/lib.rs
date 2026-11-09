@@ -8,8 +8,8 @@ use portable_pty::{
     ChildKiller, CommandBuilder, MasterPty, PtySize as NativeSize, native_pty_system,
 };
 
-const DSR: &[u8] = b"[6n";
-const DSR_REPLY: &[u8] = b"[1;1R";
+const DSR: &[u8] = b"\x1b[6n";
+const DSR_REPLY: &[u8] = b"\x1b[1;1R";
 
 pub struct PortablePtySpawner;
 
