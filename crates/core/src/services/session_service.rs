@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::domain::{ProjectId, Session, SessionId, TimeTotals};
+use crate::domain::{ActivitySegment, ProjectId, Session, SessionId, TimeTotals};
 use crate::ports::{Clock, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, SessionRepo};
 use crate::registry::AgentRegistry;
 use crate::services::ActivityTracker;
@@ -20,7 +20,7 @@ pub struct SessionDeps {
 
 struct LiveSession {
     session: Session,
-    handle: Box<dyn PtyHandle>,
+    handle: Arc<dyn PtyHandle>,
     tracker: Arc<Mutex<ActivityTracker>>,
 }
 
@@ -88,7 +88,7 @@ impl SessionService {
                     session.id,
                     LiveSession {
                         session: session.clone(),
-                        handle,
+                        handle: Arc::from(handle),
                         tracker,
                     },
                 );
@@ -104,19 +104,25 @@ impl SessionService {
         }
     }
 
+    /// El IO del PTY ocurre fuera del lock `live` (se clona el `Arc` del handle).
+    /// Nota: si `close`/`finish` corren a la vez, la última referencia al handle
+    /// puede soltarse aquí, y el cierre del ConPTY ocurre en este hilo (raro).
     pub fn write(&self, id: &SessionId, data: &[u8]) -> CoreResult<()> {
-        let live = self.live.lock().unwrap();
-        let entry = live.get(id).ok_or_else(|| not_live(id))?;
-        entry.tracker.lock().unwrap().record(self.deps.clock.now());
-        entry.handle.write(data)
+        let handle = {
+            let live = self.live.lock().unwrap();
+            let entry = live.get(id).ok_or_else(|| not_live(id))?;
+            entry.tracker.lock().unwrap().record(self.deps.clock.now());
+            entry.handle.clone()
+        };
+        handle.write(data)
     }
 
     pub fn resize(&self, id: &SessionId, size: PtySize) -> CoreResult<()> {
-        let live = self.live.lock().unwrap();
-        live.get(id)
-            .ok_or_else(|| not_live(id))?
-            .handle
-            .resize(size)
+        let handle = {
+            let live = self.live.lock().unwrap();
+            live.get(id).ok_or_else(|| not_live(id))?.handle.clone()
+        };
+        handle.resize(size)
     }
 
     pub fn close(&self, id: &SessionId) -> CoreResult<Session> {
@@ -141,17 +147,31 @@ impl SessionService {
     /// Persiste totales parciales de las sesiones vivas (llamar periódicamente).
     pub fn flush(&self) -> CoreResult<()> {
         let now = self.deps.clock.now();
-        let mut live = self.live.lock().unwrap();
-        for entry in live.values_mut() {
-            let tracker = entry.tracker.lock().unwrap();
-            entry.session.total_secs = secs_between(entry.session.started_at, now);
-            entry.session.active_secs = tracker.active_secs();
-            self.deps
+        // Tomar una instantánea bajo el lock; persistir sin él.
+        let snapshots: Vec<(Session, Vec<ActivitySegment>)> = {
+            let mut live = self.live.lock().unwrap();
+            live.values_mut()
+                .map(|entry| {
+                    let tracker = entry.tracker.lock().unwrap();
+                    entry.session.total_secs = secs_between(entry.session.started_at, now);
+                    entry.session.active_secs = tracker.active_secs();
+                    (entry.session.clone(), tracker.segments().to_vec())
+                })
+                .collect()
+        };
+        // Un fallo en una sesión no impide persistir las demás; se devuelve el primero.
+        let mut first_err = None;
+        for (session, segments) in snapshots {
+            let res = self
+                .deps
                 .sessions
-                .replace_segments(&entry.session.id, tracker.segments())?;
-            self.deps.sessions.update(&entry.session)?;
+                .replace_segments(&session.id, &segments)
+                .and_then(|()| self.deps.sessions.update(&session));
+            if let Err(err) = res {
+                first_err.get_or_insert(err);
+            }
         }
-        Ok(())
+        first_err.map_or(Ok(()), Err)
     }
 
     pub fn live_count(&self) -> usize {
@@ -381,6 +401,17 @@ mod tests {
             f.svc.write(&s.id, b"x"),
             Err(CoreError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn write_and_resize_unknown_id_are_not_found() {
+        let f = fx();
+        let id = SessionId::new();
+        assert!(matches!(
+            f.svc.write(&id, b"x"),
+            Err(CoreError::NotFound(_))
+        ));
+        assert!(matches!(f.svc.resize(&id, SIZE), Err(CoreError::NotFound(_))));
     }
 
     #[test]
