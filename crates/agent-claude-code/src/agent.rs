@@ -75,6 +75,10 @@ impl AgentAdapter for ClaudeCodeAgent {
         true
     }
 
+    fn has_telemetry(&self) -> bool {
+        true
+    }
+
     fn telemetry(&self, ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {
         Some(Box::new(ClaudeTranscriptSource::new(
             &self.projects_root,
@@ -116,6 +120,7 @@ mod tests {
             (a.id(), a.name(), a.supports_resume()),
             ("claude-code", "Claude Code", true)
         );
+        assert!(a.has_telemetry());
     }
 
     #[test]
