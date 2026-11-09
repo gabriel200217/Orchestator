@@ -642,10 +642,11 @@ mod tests {
 
     #[test]
     fn numstat_handles_plain_binary_rename_and_odd_paths() {
-        let raw = b"3\t1\tsrc/a.rs\0-\t-\tlogo.png\0\
+        // Literal de texto (no `b"..."`): los byte strings no admiten "ñ".
+        let raw = "3\t1\tsrc/a.rs\0-\t-\tlogo.png\0\
 1\t0\t\0viejo.txt\0nuevo.txt\0\
 2\t2\tcarpeta con espacios/ñandú.md\0";
-        let files = parse_numstat(raw);
+        let files = parse_numstat(raw.as_bytes());
         let got: Vec<(&str, u64, u64)> =
             files.iter().map(|f| (f.path.as_str(), f.added, f.removed)).collect();
         assert_eq!(
@@ -770,7 +771,7 @@ pub(crate) fn parse_log(raw: &[u8]) -> CoreResult<Vec<Commit>> {
             .map_err(|e| CoreError::Vcs(format!("fecha inválida '{date}': {e}")))?
             .with_timezone(&Utc);
         out.push(Commit {
-            hash: hash.to_string(),
+            hash: hash.trim().to_string(),
             author_name: name.to_string(),
             author_email: email.to_string(),
             ts,
@@ -887,10 +888,8 @@ fn commits_use_author_date_all_local_branches_and_skip_merges() {
     let jan = cli
         .commits(d, utc("2026-01-01T00:00:00Z"), utc("2026-02-01T00:00:00Z"))
         .unwrap();
-    let mut hashes: Vec<usize> = jan.iter().map(|c| c.files.len()).collect();
-    hashes.sort();
     assert_eq!(jan.len(), 3, "c1, c2 (rama feature) y c3; el merge no cuenta");
-    assert_eq!(hashes, vec![1, 1, 1]);
+    assert!(jan.iter().all(|c| c.files.len() == 1));
     assert!(jan.iter().all(|c| c.author_email == "ana@x"));
     let only_11 = cli
         .commits(d, utc("2026-01-11T00:00:00Z"), utc("2026-01-12T00:00:00Z"))
@@ -1782,12 +1781,12 @@ En `state.rs`, al final del test `init_creates_db_pricing_and_registers_agents`,
 ```rust
         // La carpeta temporal no es un repo: todo "sin git", sin errores.
         let report = state.git.git_stats(&chrono::Local::now(), 7, None).unwrap();
-        assert!(report.by_project.is_empty());
-        assert_eq!(report.without_repo + report.errors.len() as u32, 1);
+        assert!(report.by_project.is_empty() && report.errors.is_empty());
+        assert_eq!(report.without_repo, 1);
         state.git.drain();
 ```
 
-(Si git no está instalado en la máquina de CI, `git_stats` fallaría con `Vcs`; aquí sí lo está. Si no hubiera git, el resultado sería `Err` y el test lo diría claramente.)
+(Este test necesita git en el PATH, igual que los de `adapter-git`. Sin git, `git_stats` devuelve `Err(Vcs("git no disponible"))` y el `unwrap` lo dice claramente.)
 
 - [ ] **Step 2: Ejecutar y ver que falla**
 
