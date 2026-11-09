@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AgentInfo,
+  Dashboard,
   NewProject,
   Project,
   ProjectDto,
@@ -37,6 +38,7 @@ export const api = {
   projectSessions: (projectId: string) => invoke<SessionRow[]>("project_sessions", { projectId }),
   sessionUsage: (id: string) => invoke<UsageTotals>("session_usage", { id }),
   projectUsage: (projectId: string) => invoke<UsageSummary>("project_usage", { projectId }),
+  dashboard: (days: number) => invoke<Dashboard>("dashboard", { days }),
 };
 
 export function onUsage(handler: (e: UsageEvent) => void): Promise<UnlistenFn> {

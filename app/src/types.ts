@@ -63,3 +63,33 @@ export interface UsageEvent {
   projectId: string;
 }
 export type TermEvent = { type: "output"; data: string } | { type: "exit"; code: number | null };
+export interface PeriodTotals {
+  activeSecs: number;
+  totalSecs: number;
+  costUsd: number;
+  sessions: number;
+}
+export interface DayBucket {
+  date: string; // "YYYY-MM-DD", día local
+  projectId: string;
+  activeSecs: number;
+  totalSecs: number;
+  costUsd: number;
+}
+export interface ProjectSummary {
+  projectId: string;
+  name: string;
+  archived: boolean;
+  today: PeriodTotals;
+  week: PeriodTotals;
+  month: PeriodTotals;
+}
+export interface Dashboard {
+  from: string;
+  to: string;
+  days: DayBucket[];
+  projects: ProjectSummary[];
+  today: PeriodTotals;
+  week: PeriodTotals;
+  month: PeriodTotals;
+}
