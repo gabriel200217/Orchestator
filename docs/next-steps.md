@@ -13,7 +13,11 @@ Estado al 2026-11-09:
 
 ## 0. Retomar aquí: plan 4 en curso
 
-### Hecho (tasks 1–8 del plan, todas con tests en verde: 154 Rust, 50 vitest)
+### Siguiente sesión: por dónde seguir
+1. E2: reproducirlo (pasos abajo) y, según lo que pase, arreglarlo o cerrarlo.
+2. Task 9: verificación manual y merge de `plan4-tool-calls` a `master`.
+
+### Hecho (tasks 1–8 del plan, todas con tests en verde: 158 Rust, 50 vitest)
 1. Dominio: `ToolEvent`, `ToolCall`, `ToolStats`, `classify_tool`, `aggregate_tools`, `day_range`.
 2. `TelemetrySource::poll` devuelve `TelemetryBatch { usage, tools }`; `ToolCallRepo`;
    evento `ToolsRecorded`; `AgentInfo.hasTelemetry`.
@@ -32,19 +36,19 @@ Estado al 2026-11-09:
 - Task 9: terminar la verificación manual (filtros, orden, "Ver todas", `Skill · nombre`,
   consola sin errores), actualizar este archivo y mergear `plan4-tool-calls` a `master`.
 
-### Errores encontrados al probar (sin arreglar)
+### Errores encontrados al probar
 
-**E1 — "Continuar conversación" fallaba con "not found" tras una sesión vacía: ARREGLADO (falta probar a mano).**
+**E1 — "Continuar conversación" fallaba con "not found" tras una sesión vacía: ARREGLADO y probado a mano (`3ccd473`).**
 - Causa: Claude Code solo crea el transcript de la sesión nueva con el primer mensaje; una sesión
   continuada y cerrada sin mensajes quedaba sin transcript y el siguiente `--resume` apuntaba a ella.
 - Arreglo: `AgentAdapter::has_conversation` (Claude Code: existe `<id>.jsonl`) y
   `SessionRepo::find`. Al continuar, `SessionService` recorre `resumed_from` hacia atrás hasta la
   primera sesión con conversación (esa queda como `resumed_from` de la nueva); si ninguna la tiene,
   error "No hay conversación guardada que continuar" sin lanzar `claude`.
-- Probar a mano: continuar → cerrar sin escribir → continuar otra vez: `claude` recuerda la
-  conversación original.
+- Comprobado a mano el 2026-11-09: continuar → cerrar sin escribir → continuar otra vez:
+  `claude` recuerda la conversación original.
 
-**E2 — Pedir a Claude que escriba un `.md` no registra costo (causa sin confirmar).**
+**E2 — Pedir a Claude que escriba un `.md` no registra costo (causa sin confirmar, PENDIENTE).**
 - Lo visto: las sesiones `cd0aaf3f` (180 s, cerrada con ✕) y `bbc4628f` (8 s) arrancaron `claude`
   (existe su carpeta en `~/.claude/session-env/`) pero no tienen transcript en ningún proyecto, y
   `~/.claude/history.jsonl` no registra ningún prompt en ellas. Es decir, Claude Code no recibió
@@ -52,6 +56,8 @@ Estado al 2026-11-09:
 - Falta saber del usuario: en qué pestaña se pidió (nueva o continuada), si Claude respondió o
   pidió permiso para escribir, y si se vio su respuesta antes de cerrar. Con eso se sabrá si la
   entrada no llega a `claude` desde Orchestator o si el mensaje no se llegó a enviar.
+- Al reproducir, anotar: si Claude respondió y escribió el archivo, si pidió permiso, si la línea
+  de uso mostró costo, y si se cerró con ✕ o con `/exit`.
 - Para reproducir: sesión nueva de Claude Code → pedir "crea un archivo NOTAS.md con un resumen
   del proyecto" → esperar la respuesta → revisar si aparece
   `~/.claude/projects/<carpeta>/<id de sesión>.jsonl` y si la línea de uso muestra costo.
@@ -99,5 +105,5 @@ Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo p
 ## 5. Cómo retomar con Claude
 
 Abre Claude Code en `E:\Orchestator` y pide, por ejemplo:
-"Lee docs/next-steps.md y continúa con el plan 4: arregla E1 y E2 y termina la Task 9".
+"Lee docs/next-steps.md y continúa con el plan 4: E2 y luego la Task 9".
 Los specs y planes anteriores están en `docs/superpowers/specs/` y `docs/superpowers/plans/`.
