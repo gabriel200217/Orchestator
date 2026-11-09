@@ -30,7 +30,12 @@ impl AppState {
         let mut agents = AgentRegistry::new();
         agents.register(Arc::new(CommandAgent::default_shell()))?;
         // Plan 2 sustituye esto por el adaptador completo `agent-claude-code`.
-        agents.register(Arc::new(CommandAgent::new("claude-code", "Claude Code", "claude", vec![])))?;
+        agents.register(Arc::new(CommandAgent::new(
+            "claude-code",
+            "Claude Code",
+            "claude",
+            vec![],
+        )))?;
         let agents = Arc::new(agents);
 
         let sessions = SessionService::new(SessionDeps {
@@ -42,7 +47,11 @@ impl AppState {
             idle: Duration::minutes(IDLE_MINUTES),
         });
 
-        Ok(Self { projects: ProjectService::new(project_repo, clock), sessions, agents })
+        Ok(Self {
+            projects: ProjectService::new(project_repo, clock),
+            sessions,
+            agents,
+        })
     }
 }
 

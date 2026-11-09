@@ -18,7 +18,9 @@ impl Utf8Stream {
                 }
                 Err(e) => {
                     let valid = e.valid_up_to();
-                    out.push_str(std::str::from_utf8(&self.pending[..valid]).expect("prefijo válido"));
+                    out.push_str(
+                        std::str::from_utf8(&self.pending[..valid]).expect("prefijo válido"),
+                    );
                     match e.error_len() {
                         Some(len) => {
                             out.push('\u{FFFD}');

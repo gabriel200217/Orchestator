@@ -95,7 +95,12 @@ mod tests {
         let svc = service();
         let p = svc.create(input("Beta", "b")).unwrap();
         svc.create(input("alpha", "a")).unwrap();
-        let names: Vec<String> = svc.list(false).unwrap().into_iter().map(|p| p.name).collect();
+        let names: Vec<String> = svc
+            .list(false)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
         assert_eq!(names, vec!["alpha", "Beta"]);
         assert_eq!(svc.get(&p.id).unwrap(), p);
     }
@@ -104,7 +109,10 @@ mod tests {
     fn duplicate_active_path_rejected() {
         let svc = service();
         svc.create(input("A", "same")).unwrap();
-        assert!(matches!(svc.create(input("B", "same")), Err(CoreError::Validation(_))));
+        assert!(matches!(
+            svc.create(input("B", "same")),
+            Err(CoreError::Validation(_))
+        ));
     }
 
     #[test]

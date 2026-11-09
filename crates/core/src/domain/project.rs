@@ -45,7 +45,9 @@ impl Project {
 
     pub fn validate(&self) -> CoreResult<()> {
         if self.name.trim().is_empty() {
-            return Err(CoreError::Validation("el nombre del proyecto no puede estar vacío".into()));
+            return Err(CoreError::Validation(
+                "el nombre del proyecto no puede estar vacío".into(),
+            ));
         }
         if !self.path.is_absolute() {
             return Err(CoreError::Validation(format!(
@@ -54,7 +56,9 @@ impl Project {
             )));
         }
         if self.default_agent.trim().is_empty() {
-            return Err(CoreError::Validation("el agente por defecto no puede estar vacío".into()));
+            return Err(CoreError::Validation(
+                "el agente por defecto no puede estar vacío".into(),
+            ));
         }
         Ok(())
     }
@@ -107,14 +111,20 @@ mod tests {
     fn relative_path_rejected() {
         let mut i = input("x");
         i.path = PathBuf::from("relative/dir");
-        assert!(matches!(Project::create(i, Utc::now()), Err(CoreError::Validation(_))));
+        assert!(matches!(
+            Project::create(i, Utc::now()),
+            Err(CoreError::Validation(_))
+        ));
     }
 
     #[test]
     fn empty_agent_rejected() {
         let mut i = input("x");
         i.default_agent = "  ".into();
-        assert!(matches!(Project::create(i, Utc::now()), Err(CoreError::Validation(_))));
+        assert!(matches!(
+            Project::create(i, Utc::now()),
+            Err(CoreError::Validation(_))
+        ));
     }
 
     #[test]

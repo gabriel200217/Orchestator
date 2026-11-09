@@ -72,7 +72,10 @@ mod tests {
     #[test]
     fn segment_secs() {
         let t = Utc::now();
-        let seg = ActivitySegment { start: t, end: t + Duration::seconds(90) };
+        let seg = ActivitySegment {
+            start: t,
+            end: t + Duration::seconds(90),
+        };
         assert_eq!(seg.secs(), 90);
     }
 }

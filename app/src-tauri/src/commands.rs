@@ -30,11 +30,17 @@ pub fn ping() -> &'static str {
 }
 
 #[tauri::command]
-pub fn project_list(state: State<'_, AppState>, include_archived: bool) -> Result<Vec<ProjectDto>, String> {
+pub fn project_list(
+    state: State<'_, AppState>,
+    include_archived: bool,
+) -> Result<Vec<ProjectDto>, String> {
     let projects = state.projects.list(include_archived).map_err(err)?;
     Ok(projects
         .into_iter()
-        .map(|project| ProjectDto { path_exists: project.path.is_dir(), project })
+        .map(|project| ProjectDto {
+            path_exists: project.path.is_dir(),
+            project,
+        })
         .collect())
 }
 
@@ -71,18 +77,35 @@ pub fn session_start(
     let sink = Arc::new(ChannelSink::new(on_event));
     state
         .sessions
-        .start(&project_id, agent_id.as_deref(), PtySize { cols, rows }, sink)
+        .start(
+            &project_id,
+            agent_id.as_deref(),
+            PtySize { cols, rows },
+            sink,
+        )
         .map_err(err)
 }
 
 #[tauri::command]
-pub fn session_write(state: State<'_, AppState>, id: SessionId, data: String) -> Result<(), String> {
+pub fn session_write(
+    state: State<'_, AppState>,
+    id: SessionId,
+    data: String,
+) -> Result<(), String> {
     state.sessions.write(&id, data.as_bytes()).map_err(err)
 }
 
 #[tauri::command]
-pub fn session_resize(state: State<'_, AppState>, id: SessionId, cols: u16, rows: u16) -> Result<(), String> {
-    state.sessions.resize(&id, PtySize { cols, rows }).map_err(err)
+pub fn session_resize(
+    state: State<'_, AppState>,
+    id: SessionId,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    state
+        .sessions
+        .resize(&id, PtySize { cols, rows })
+        .map_err(err)
 }
 
 #[tauri::command(async)]
@@ -98,15 +121,27 @@ pub struct TimeSummary {
 }
 
 #[tauri::command]
-pub fn project_time(state: State<'_, AppState>, project_id: ProjectId) -> Result<TimeSummary, String> {
+pub fn project_time(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<TimeSummary, String> {
     let now = Local::now();
     Ok(TimeSummary {
-        today: state.sessions.time_totals(&project_id, start_of_day(&now)).map_err(err)?,
-        week: state.sessions.time_totals(&project_id, start_of_week(&now)).map_err(err)?,
+        today: state
+            .sessions
+            .time_totals(&project_id, start_of_day(&now))
+            .map_err(err)?,
+        week: state
+            .sessions
+            .time_totals(&project_id, start_of_week(&now))
+            .map_err(err)?,
     })
 }
 
 #[tauri::command]
-pub fn project_sessions(state: State<'_, AppState>, project_id: ProjectId) -> Result<Vec<Session>, String> {
+pub fn project_sessions(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<Vec<Session>, String> {
     state.sessions.history(&project_id, 20).map_err(err)
 }

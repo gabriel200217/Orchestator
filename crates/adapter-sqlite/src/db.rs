@@ -27,9 +27,12 @@ impl Db {
     }
 
     fn init(mut conn: Connection) -> CoreResult<Arc<Self>> {
-        conn.pragma_update(None, "foreign_keys", "ON").map_err(storage)?;
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(storage)?;
         migrate(&mut conn)?;
-        Ok(Arc::new(Self { conn: Mutex::new(conn) }))
+        Ok(Arc::new(Self {
+            conn: Mutex::new(conn),
+        }))
     }
 
     pub fn schema_version(&self) -> CoreResult<i64> {

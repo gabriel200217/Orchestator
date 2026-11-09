@@ -44,13 +44,19 @@ fn list_orders_by_name_and_filters_archived() {
 
     let names = |v: Vec<Project>| v.into_iter().map(|p| p.name).collect::<Vec<_>>();
     assert_eq!(names(repo.list(false).unwrap()), vec!["Alpha", "Gamma"]);
-    assert_eq!(names(repo.list(true).unwrap()), vec!["Alpha", "beta", "Gamma"]);
+    assert_eq!(
+        names(repo.list(true).unwrap()),
+        vec!["Alpha", "beta", "Gamma"]
+    );
 }
 
 #[test]
 fn update_unknown_is_not_found() {
     let repo = SqliteProjectRepo::new(Db::open_in_memory().unwrap());
-    assert!(matches!(repo.update(&project("X", "x")), Err(CoreError::NotFound(_))));
+    assert!(matches!(
+        repo.update(&project("X", "x")),
+        Err(CoreError::NotFound(_))
+    ));
 }
 
 #[test]

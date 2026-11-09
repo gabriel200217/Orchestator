@@ -21,7 +21,10 @@ pub struct ChannelSink {
 
 impl ChannelSink {
     pub fn new(channel: Channel<TermEvent>) -> Self {
-        Self { channel, decoder: Mutex::new(Utf8Stream::default()) }
+        Self {
+            channel,
+            decoder: Mutex::new(Utf8Stream::default()),
+        }
     }
 }
 

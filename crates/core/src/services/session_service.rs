@@ -411,7 +411,10 @@ mod tests {
             f.svc.write(&id, b"x"),
             Err(CoreError::NotFound(_))
         ));
-        assert!(matches!(f.svc.resize(&id, SIZE), Err(CoreError::NotFound(_))));
+        assert!(matches!(
+            f.svc.resize(&id, SIZE),
+            Err(CoreError::NotFound(_))
+        ));
     }
 
     #[test]

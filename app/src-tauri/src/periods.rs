@@ -25,7 +25,10 @@ mod tests {
     use chrono::FixedOffset;
 
     fn bogota(y: i32, m: u32, d: u32, h: u32, min: u32) -> DateTime<FixedOffset> {
-        FixedOffset::west_opt(5 * 3600).unwrap().with_ymd_and_hms(y, m, d, h, min, 0).unwrap()
+        FixedOffset::west_opt(5 * 3600)
+            .unwrap()
+            .with_ymd_and_hms(y, m, d, h, min, 0)
+            .unwrap()
     }
     fn utc(y: i32, m: u32, d: u32, h: u32) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap()
@@ -33,14 +36,23 @@ mod tests {
 
     #[test]
     fn start_of_day_is_local_midnight() {
-        assert_eq!(start_of_day(&bogota(2026, 11, 8, 15, 30)), utc(2026, 11, 8, 5));
+        assert_eq!(
+            start_of_day(&bogota(2026, 11, 8, 15, 30)),
+            utc(2026, 11, 8, 5)
+        );
     }
 
     #[test]
     fn week_starts_on_monday() {
         // 2026-11-08 es domingo → lunes 2026-11-02.
-        assert_eq!(start_of_week(&bogota(2026, 11, 8, 15, 30)), utc(2026, 11, 2, 5));
+        assert_eq!(
+            start_of_week(&bogota(2026, 11, 8, 15, 30)),
+            utc(2026, 11, 2, 5)
+        );
         // Un lunes es su propio inicio de semana.
-        assert_eq!(start_of_week(&bogota(2026, 11, 9, 8, 0)), utc(2026, 11, 9, 5));
+        assert_eq!(
+            start_of_week(&bogota(2026, 11, 9, 8, 0)),
+            utc(2026, 11, 9, 5)
+        );
     }
 }

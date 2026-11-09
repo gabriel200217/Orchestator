@@ -21,12 +21,16 @@ pub fn run() {
             let sessions = state.sessions.clone();
             app.manage(state);
             // Persistencia periódica: un crash pierde como mucho 30 s de datos.
-            std::thread::Builder::new().name("session-flush".into()).spawn(move || loop {
-                std::thread::sleep(FLUSH_EVERY);
-                if let Err(e) = sessions.flush() {
-                    eprintln!("flush de sesiones falló: {e}");
-                }
-            })?;
+            std::thread::Builder::new()
+                .name("session-flush".into())
+                .spawn(move || {
+                    loop {
+                        std::thread::sleep(FLUSH_EVERY);
+                        if let Err(e) = sessions.flush() {
+                            eprintln!("flush de sesiones falló: {e}");
+                        }
+                    }
+                })?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
