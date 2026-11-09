@@ -130,6 +130,9 @@ impl AgentAdapter for StaticAgent {
     fn telemetry(&self, _ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {
         self.telemetry.as_ref().map(FakeTelemetry::source)
     }
+    fn has_telemetry(&self) -> bool {
+        self.telemetry.is_some()
+    }
 }
 
 /// Control de un PTY falso lanzado por `FakePtySpawner`.
@@ -340,7 +343,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::AtomicUsize;
 
 use crate::domain::{AgentUsage, UsageTotals};
-use crate::ports::{PricingTable, TelemetryCtx, TelemetrySource, UsageRepo};
+use crate::ports::{PricingTable, TelemetryBatch, TelemetryCtx, TelemetrySource, UsageRepo};
 
 pub fn usage(session_id: SessionId, message_id: &str, input: i64, output: i64) -> AgentUsage {
     AgentUsage {
@@ -426,13 +429,25 @@ impl UsageRepo for InMemoryUsageRepo {
 /// Fuente de telemetría controlada por el test: cada `poll` devuelve el siguiente lote.
 #[derive(Clone, Default)]
 pub struct FakeTelemetry {
-    queue: Arc<Mutex<VecDeque<Vec<AgentUsage>>>>,
+    queue: Arc<Mutex<VecDeque<TelemetryBatch>>>,
     polls: Arc<AtomicUsize>,
+    fail: Arc<AtomicBool>,
 }
 
 impl FakeTelemetry {
-    pub fn push(&self, batch: Vec<AgentUsage>) {
+    /// Lote solo de uso.
+    pub fn push(&self, usage: Vec<AgentUsage>) {
+        self.push_batch(TelemetryBatch {
+            usage,
+            tools: vec![],
+        });
+    }
+    pub fn push_batch(&self, batch: TelemetryBatch) {
         self.queue.lock().unwrap().push_back(batch);
+    }
+    /// El siguiente `poll` falla.
+    pub fn fail_next(&self) {
+        self.fail.store(true, Ordering::SeqCst);
     }
     pub fn polls(&self) -> usize {
         self.polls.load(Ordering::SeqCst)
@@ -445,8 +460,11 @@ impl FakeTelemetry {
 struct FakeSource(FakeTelemetry);
 
 impl TelemetrySource for FakeSource {
-    fn poll(&mut self) -> CoreResult<Vec<AgentUsage>> {
+    fn poll(&mut self) -> CoreResult<TelemetryBatch> {
         self.0.polls.fetch_add(1, Ordering::SeqCst);
+        if self.0.fail.swap(false, Ordering::SeqCst) {
+            return Err(CoreError::Agent("fuente falsa rota".into()));
+        }
         Ok(self.0.queue.lock().unwrap().pop_front().unwrap_or_default())
     }
 }
@@ -496,5 +514,134 @@ impl ActivityRepo for FakeActivityRepo {
             .filter(|u| u.ts >= from && u.ts < to)
             .cloned()
             .collect())
+    }
+}
+
+use std::collections::HashSet;
+
+use crate::domain::{ToolCall, ToolEvent};
+use crate::ports::ToolCallRepo;
+
+/// Repo de llamadas en memoria con la misma semántica idempotente que el real.
+#[derive(Default)]
+pub struct InMemoryToolCallRepo {
+    calls: Mutex<Vec<ToolCall>>,
+    projects: Mutex<HashMap<SessionId, ProjectId>>,
+    sessions: Mutex<Vec<Session>>,
+    scanned: Mutex<HashSet<SessionId>>,
+}
+
+impl InMemoryToolCallRepo {
+    pub fn link(&self, session_id: SessionId, project_id: ProjectId) {
+        self.projects.lock().unwrap().insert(session_id, project_id);
+    }
+    /// Registra una sesión (para `unscanned_sessions`) y su proyecto.
+    pub fn add_session(&self, session: Session) {
+        self.link(session.id, session.project_id);
+        self.sessions.lock().unwrap().push(session);
+    }
+    pub fn calls(&self) -> Vec<ToolCall> {
+        self.calls.lock().unwrap().clone()
+    }
+    pub fn is_scanned(&self, id: &SessionId) -> bool {
+        self.scanned.lock().unwrap().contains(id)
+    }
+}
+
+impl ToolCallRepo for InMemoryToolCallRepo {
+    fn record(&self, events: &[ToolEvent]) -> CoreResult<usize> {
+        let mut calls = self.calls.lock().unwrap();
+        let mut changed = 0;
+        for e in events {
+            match e {
+                ToolEvent::Started {
+                    tool_use_id,
+                    session_id,
+                    name,
+                    server,
+                    detail,
+                    sidechain,
+                    ts,
+                } => {
+                    if !calls.iter().any(|c| &c.tool_use_id == tool_use_id) {
+                        calls.push(ToolCall {
+                            tool_use_id: tool_use_id.clone(),
+                            session_id: *session_id,
+                            name: name.clone(),
+                            server: server.clone(),
+                            detail: detail.clone(),
+                            sidechain: *sidechain,
+                            started_at: *ts,
+                            ended_at: None,
+                            is_error: None,
+                        });
+                        changed += 1;
+                    }
+                }
+                ToolEvent::Finished {
+                    tool_use_id,
+                    ts,
+                    is_error,
+                } => {
+                    if let Some(c) = calls
+                        .iter_mut()
+                        .find(|c| &c.tool_use_id == tool_use_id && c.ended_at.is_none())
+                    {
+                        c.ended_at = Some(*ts);
+                        c.is_error = Some(*is_error);
+                        changed += 1;
+                    }
+                }
+            }
+        }
+        Ok(changed)
+    }
+    fn session_calls(&self, session_id: &SessionId) -> CoreResult<Vec<ToolCall>> {
+        let mut out: Vec<ToolCall> = self
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| &c.session_id == session_id)
+            .cloned()
+            .collect();
+        out.sort_by_key(|c| c.started_at);
+        Ok(out)
+    }
+    fn range_calls(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+        project_id: Option<&ProjectId>,
+    ) -> CoreResult<Vec<ToolCall>> {
+        let projects = self.projects.lock().unwrap();
+        let mut out: Vec<ToolCall> = self
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.started_at >= from && c.started_at < to)
+            .filter(|c| project_id.is_none_or(|p| projects.get(&c.session_id) == Some(p)))
+            .cloned()
+            .collect();
+        out.sort_by_key(|c| c.started_at);
+        Ok(out)
+    }
+    fn unscanned_sessions(&self) -> CoreResult<Vec<Session>> {
+        let scanned = self.scanned.lock().unwrap();
+        let mut out: Vec<Session> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.ended_at.is_some() && !scanned.contains(&s.id))
+            .cloned()
+            .collect();
+        out.sort_by_key(|s| s.started_at);
+        Ok(out)
+    }
+    fn mark_scanned(&self, session_id: &SessionId) -> CoreResult<()> {
+        self.scanned.lock().unwrap().insert(*session_id);
+        Ok(())
     }
 }

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use orchestator_core::CoreResult;
 use orchestator_core::domain::{AgentUsage, SessionId};
-use orchestator_core::ports::TelemetrySource;
+use orchestator_core::ports::{TelemetryBatch, TelemetrySource};
 use serde_json::Value;
 
 /// Carpeta de proyecto tal como la nombra Claude Code bajo `~/.claude/projects`:
@@ -75,7 +75,7 @@ impl ClaudeTranscriptSource {
 }
 
 impl TelemetrySource for ClaudeTranscriptSource {
-    fn poll(&mut self) -> CoreResult<Vec<AgentUsage>> {
+    fn poll(&mut self) -> CoreResult<TelemetryBatch> {
         let mut out = Vec::new();
         for (path, sidechain) in self.files() {
             let lines = match self.read_new_lines(&path) {
@@ -97,7 +97,10 @@ impl TelemetrySource for ClaudeTranscriptSource {
                 }
             }
         }
-        Ok(out)
+        Ok(TelemetryBatch {
+            usage: out,
+            tools: vec![],
+        })
     }
 }
 
@@ -252,7 +255,7 @@ mod tests {
     #[test]
     fn missing_transcript_yields_nothing() {
         let mut f = fx();
-        assert!(f.source.poll().unwrap().is_empty());
+        assert!(f.source.poll().unwrap().usage.is_empty());
     }
 
     #[test]
@@ -267,7 +270,7 @@ mod tests {
         .join("\n")
             + "\n";
         append(&main_file(&f), &text);
-        let got = f.source.poll().unwrap();
+        let got = f.source.poll().unwrap().usage;
         assert_eq!(got.len(), 2);
         let m1 = &got[0];
         assert_eq!(
@@ -285,7 +288,7 @@ mod tests {
         assert!(!m1.sidechain && !m1.priced);
         assert_eq!(m1.ts.to_rfc3339(), "2026-11-08T16:12:47.254+00:00");
         assert_eq!(got[1].cache_write_5m, 7);
-        assert!(f.source.poll().unwrap().is_empty());
+        assert!(f.source.poll().unwrap().usage.is_empty());
     }
 
     #[test]
@@ -294,9 +297,9 @@ mod tests {
         let line = assistant("m1", "claude-opus-5-5", 1, 1, 0, 0, 0, "text");
         let (head, tail) = line.split_at(20);
         append(&main_file(&f), head);
-        assert!(f.source.poll().unwrap().is_empty());
+        assert!(f.source.poll().unwrap().usage.is_empty());
         append(&main_file(&f), &format!("{tail}\n"));
-        assert_eq!(f.source.poll().unwrap().len(), 1);
+        assert_eq!(f.source.poll().unwrap().usage.len(), 1);
     }
 
     #[test]
@@ -314,7 +317,7 @@ mod tests {
                 assistant("s1", "claude-haiku-5-5", 4, 4, 0, 0, 0, "text")
             ),
         );
-        let got = f.source.poll().unwrap();
+        let got = f.source.poll().unwrap().usage;
         assert_eq!(got.len(), 1);
         assert!(got[0].sidechain);
         assert_eq!(got[0].model, "claude-haiku-5-5");
@@ -328,7 +331,7 @@ mod tests {
             assistant("m1", "claude-opus-5-5", 1, 1, 0, 0, 0, "text")
         );
         append(&main_file(&f), &text);
-        assert_eq!(f.source.poll().unwrap().len(), 1);
+        assert_eq!(f.source.poll().unwrap().usage.len(), 1);
     }
 
     #[test]

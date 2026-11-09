@@ -68,7 +68,7 @@ impl TelemetryService {
                 let mut t = tracked.lock().unwrap();
                 (t.project_id, t.source.poll())
             };
-            if let Err(err) = batch.and_then(|b| self.ingest(session_id, project_id, b)) {
+            if let Err(err) = batch.and_then(|b| self.ingest(session_id, project_id, b.usage)) {
                 first_err.get_or_insert(err);
             }
         }
@@ -84,7 +84,7 @@ impl TelemetryService {
             let mut t = tracked.lock().unwrap();
             (t.project_id, t.source.poll())
         };
-        self.ingest(*session_id, project_id, batch?)
+        self.ingest(*session_id, project_id, batch?.usage)
     }
 
     pub fn session_totals(&self, session_id: &SessionId) -> CoreResult<UsageTotals> {
@@ -242,7 +242,7 @@ mod tests {
     struct FailingSource;
 
     impl TelemetrySource for FailingSource {
-        fn poll(&mut self) -> CoreResult<Vec<AgentUsage>> {
+        fn poll(&mut self) -> CoreResult<crate::ports::TelemetryBatch> {
             Err(CoreError::Agent("fuente rota".into()))
         }
     }

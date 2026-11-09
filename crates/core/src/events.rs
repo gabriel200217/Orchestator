@@ -13,6 +13,11 @@ pub enum DomainEvent {
         project_id: ProjectId,
         added: UsageTotals,
     },
+    /// Se guardaron llamadas a herramientas nuevas o se completaron resultados.
+    ToolsRecorded {
+        session_id: SessionId,
+        project_id: ProjectId,
+    },
 }
 
 type Subscriber = Box<dyn Fn(&DomainEvent) + Send + Sync>;

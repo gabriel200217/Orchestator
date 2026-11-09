@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::CoreResult;
-use crate::domain::{AgentUsage, Project, SessionId};
+use crate::domain::{AgentUsage, Project, SessionId, ToolEvent};
 use crate::ports::CommandSpec;
 
 /// Datos de la sesión que se va a lanzar.
@@ -20,11 +20,18 @@ pub struct TelemetryCtx {
     pub project_path: PathBuf,
 }
 
-/// Fuente de uso (tokens) de una sesión. Sin hilos propios: el núcleo la sondea.
+/// Lo nuevo que encontró una fuente de telemetría en un sondeo.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TelemetryBatch {
+    /// Uso sin precio (`cost_usd = 0.0`, `priced = false`).
+    pub usage: Vec<AgentUsage>,
+    pub tools: Vec<ToolEvent>,
+}
+
+/// Fuente de telemetría de una sesión. Sin hilos propios: el núcleo la sondea.
 pub trait TelemetrySource: Send {
-    /// Devuelve solo lo nuevo desde la llamada anterior, sin precio
-    /// (`cost_usd = 0.0`, `priced = false`).
-    fn poll(&mut self) -> CoreResult<Vec<AgentUsage>>;
+    /// Devuelve solo lo nuevo desde la llamada anterior.
+    fn poll(&mut self) -> CoreResult<TelemetryBatch>;
 }
 
 /// Punto de extensión: cada agente (Claude Code, shell, Codex…) es un adaptador.
@@ -42,6 +49,10 @@ pub trait AgentAdapter: Send + Sync {
     fn telemetry(&self, _ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {
         None
     }
+    /// Si `telemetry` devuelve una fuente (para la UI, sin crearla).
+    fn has_telemetry(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,4 +61,5 @@ pub struct AgentInfo {
     pub id: String,
     pub name: String,
     pub supports_resume: bool,
+    pub has_telemetry: bool,
 }

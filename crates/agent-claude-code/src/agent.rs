@@ -200,6 +200,6 @@ mod tests {
                 project_path: project,
             })
             .expect("claude-code ofrece telemetría");
-        assert_eq!(source.poll().unwrap().len(), 1);
+        assert_eq!(source.poll().unwrap().usage.len(), 1);
     }
 }
