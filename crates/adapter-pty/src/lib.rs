@@ -8,6 +8,9 @@ use portable_pty::{
     ChildKiller, CommandBuilder, MasterPty, PtySize as NativeSize, native_pty_system,
 };
 
+#[cfg(windows)]
+pub mod job;
+
 const DSR: &[u8] = b"\x1b[6n";
 const DSR_REPLY: &[u8] = b"\x1b[1;1R";
 
@@ -17,6 +20,9 @@ struct PortablePtyHandle {
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    /// Agrupa el proceso y sus descendientes (p. ej. claude → node) para matarlos juntos.
+    #[cfg(windows)]
+    job: Option<job::Job>,
 }
 
 fn term_err(e: impl std::fmt::Display) -> CoreError {
@@ -51,6 +57,21 @@ impl PtySpawner for PortablePtySpawner {
         }
 
         let mut child = pair.slave.spawn_command(cmd).map_err(term_err)?;
+        #[cfg(windows)]
+        let job = match (job::Job::new(), child.process_id()) {
+            (Ok(job), Some(pid)) => match job.assign_pid(pid) {
+                Ok(()) => Some(job),
+                Err(e) => {
+                    eprintln!("pty: no se pudo asignar el proceso al Job: {e}");
+                    None
+                }
+            },
+            (Err(e), _) => {
+                eprintln!("pty: no se pudo crear el Job: {e}");
+                None
+            }
+            (Ok(_), None) => None,
+        };
         drop(pair.slave);
 
         let mut reader = pair.master.try_clone_reader().map_err(term_err)?;
@@ -105,6 +126,8 @@ impl PtySpawner for PortablePtySpawner {
             master: Mutex::new(pair.master),
             writer,
             killer: Mutex::new(killer),
+            #[cfg(windows)]
+            job,
         }))
     }
 }
@@ -125,6 +148,10 @@ impl PtyHandle for PortablePtyHandle {
     }
 
     fn kill(&self) -> CoreResult<()> {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            let _ = job.terminate();
+        }
         let result = self.killer.lock().unwrap().kill();
         // portable-pty 0.9 en Windows invierte el resultado de TerminateProcess:
         // devuelve Err(GetLastError obsoleto) cuando la terminación tiene éxito.

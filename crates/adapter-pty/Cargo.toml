@@ -7,3 +7,6 @@ license.workspace = true
 [dependencies]
 orchestator-core.workspace = true
 portable-pty.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
