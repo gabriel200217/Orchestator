@@ -25,10 +25,19 @@ struct LiveSession {
 }
 
 /// Orquesta sesiones de agente: lanza el PTY, mide actividad y persiste.
-/// Orden de locks: `live` → `tracker`. Nunca al revés.
+/// Orden de locks: `persist` → `live` → `tracker`. Nunca al revés.
 pub struct SessionService {
     deps: SessionDeps,
     live: Mutex<HashMap<SessionId, LiveSession>>,
+    /// Serializa las escrituras al repo de sesiones (`flush`, `finalize` y el
+    /// fallo de spawn). Garantía: una sesión se quita de `live` *antes* de que
+    /// `finalize` tome `persist`, y `flush` (que retiene `persist` toda su
+    /// pasada) vuelve a comprobar `live` justo antes de escribir cada sesión.
+    /// Así, o bien flush escribe antes de que finalize adquiera `persist` (y
+    /// finalize la sobrescribe con los datos finales), o bien flush ve que ya
+    /// no está viva y la omite: una sesión finalizada nunca queda "en curso".
+    /// Nunca tomar `persist` teniendo `live` o un `tracker` bloqueado.
+    persist: Mutex<()>,
 }
 
 impl SessionService {
@@ -36,6 +45,7 @@ impl SessionService {
         Arc::new(Self {
             deps,
             live: Mutex::new(HashMap::new()),
+            persist: Mutex::new(()),
         })
     }
 
@@ -98,6 +108,7 @@ impl SessionService {
                 drop(live);
                 let mut failed = session;
                 failed.ended_at = Some(now);
+                let _persist = self.persist.lock().unwrap();
                 self.deps.sessions.update(&failed)?;
                 Err(err)
             }
@@ -146,8 +157,9 @@ impl SessionService {
 
     /// Persiste totales parciales de las sesiones vivas (llamar periódicamente).
     pub fn flush(&self) -> CoreResult<()> {
+        let _persist = self.persist.lock().unwrap();
         let now = self.deps.clock.now();
-        // Tomar una instantánea bajo el lock; persistir sin él.
+        // Tomar una instantánea bajo `live`; persistir sin él.
         let snapshots: Vec<(Session, Vec<ActivitySegment>)> = {
             let mut live = self.live.lock().unwrap();
             live.values_mut()
@@ -162,6 +174,10 @@ impl SessionService {
         // Un fallo en una sesión no impide persistir las demás; se devuelve el primero.
         let mut first_err = None;
         for (session, segments) in snapshots {
+            // Si ya no está viva, fue (o está siendo) finalizada: su escritura final gana.
+            if !self.live.lock().unwrap().contains_key(&session.id) {
+                continue;
+            }
             let res = self
                 .deps
                 .sessions
@@ -197,8 +213,11 @@ impl SessionService {
         }
     }
 
+    /// Requiere que `entry` ya se haya quitado de `live` y que no se tenga `live` bloqueado.
     fn finalize(&self, entry: LiveSession, exit_code: Option<i32>) -> CoreResult<Session> {
+        // `now` antes de esperar `persist`: `ended_at` refleja el cierre, no el fin del flush.
         let now = self.deps.clock.now();
+        let _persist = self.persist.lock().unwrap();
         let tracker = entry.tracker.lock().unwrap();
         let mut s = entry.session.clone();
         s.ended_at = Some(now);
@@ -251,6 +270,9 @@ mod tests {
     use crate::domain::{NewProject, Project};
     use crate::testing::*;
     use chrono::{TimeZone, Utc};
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration as StdDuration;
 
     struct Fx {
         svc: Arc<SessionService>,
@@ -474,5 +496,126 @@ mod tests {
                 sessions: 2
             }
         );
+    }
+
+    /// `SessionRepo` que delega en `InMemorySessionRepo` pero puede pausar
+    /// el siguiente `update` hasta que el test lo libere.
+    #[derive(Default)]
+    struct GatedRepo {
+        inner: InMemorySessionRepo,
+        gate: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
+    }
+
+    impl GatedRepo {
+        /// Arma la compuerta: el próximo `update` avisa por `entered` y espera `release`.
+        fn arm(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+            let (entered_tx, entered_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel();
+            *self.gate.lock().unwrap() = Some((entered_tx, release_rx));
+            (entered_rx, release_tx)
+        }
+    }
+
+    impl SessionRepo for GatedRepo {
+        fn insert(&self, s: &Session) -> CoreResult<()> {
+            self.inner.insert(s)
+        }
+        fn update(&self, s: &Session) -> CoreResult<()> {
+            let gate = self.gate.lock().unwrap().take();
+            if let Some((entered, release)) = gate {
+                entered.send(()).unwrap();
+                release
+                    .recv_timeout(StdDuration::from_secs(10))
+                    .map_err(|_| CoreError::Validation("compuerta no liberada".into()))?;
+            }
+            self.inner.update(s)
+        }
+        fn replace_segments(&self, id: &SessionId, segs: &[ActivitySegment]) -> CoreResult<()> {
+            self.inner.replace_segments(id, segs)
+        }
+        fn segments(&self, id: &SessionId) -> CoreResult<Vec<ActivitySegment>> {
+            self.inner.segments(id)
+        }
+        fn list_by_project(&self, pid: &ProjectId, limit: usize) -> CoreResult<Vec<Session>> {
+            self.inner.list_by_project(pid, limit)
+        }
+        fn time_totals(&self, pid: &ProjectId, since: DateTime<Utc>) -> CoreResult<TimeTotals> {
+            self.inner.time_totals(pid, since)
+        }
+        fn close_dangling(&self) -> CoreResult<usize> {
+            self.inner.close_dangling()
+        }
+    }
+
+    #[test]
+    fn flush_does_not_resurrect_a_finished_session() {
+        let base = fx();
+        let repo = Arc::new(GatedRepo::default());
+        let mut agents = AgentRegistry::new();
+        agents
+            .register(Arc::new(StaticAgent::new("fake", "fake-agent")))
+            .unwrap();
+        let svc = SessionService::new(SessionDeps {
+            projects: base.projects.clone(),
+            sessions: repo.clone(),
+            agents: Arc::new(agents),
+            pty: base.pty.clone(),
+            clock: base.clock.clone(),
+            idle: Duration::minutes(5),
+        });
+        let s = svc
+            .start(&base.project.id, None, SIZE, base.sink.clone())
+            .unwrap();
+        base.clock.advance(30);
+        base.pty.last().emit(b"x");
+        base.clock.advance(30);
+
+        // 1. flush se bloquea dentro de `update` con una instantánea "en curso".
+        let (entered, release) = repo.arm();
+        let (flush_tx, flush_rx) = mpsc::channel();
+        let flusher = {
+            let svc = svc.clone();
+            thread::spawn(move || flush_tx.send(svc.flush()).unwrap())
+        };
+        entered
+            .recv_timeout(StdDuration::from_secs(5))
+            .expect("flush no llegó a update");
+
+        // 2. El proceso termina mientras flush está a medio persistir.
+        base.clock.advance(10);
+        let (exit_tx, exit_rx) = mpsc::channel();
+        let exiter = {
+            let pty = base.pty.last();
+            thread::spawn(move || {
+                pty.exit(Some(0));
+                exit_tx.send(()).unwrap();
+            })
+        };
+        // Sin el arreglo, `finish` escribe el estado final aquí mismo; con el
+        // arreglo queda esperando `persist`. Dar margen para cualquiera de los dos.
+        let exited_early = exit_rx.recv_timeout(StdDuration::from_millis(300)).is_ok();
+
+        // 3. Liberar flush (desde el hilo principal) y esperar a ambos.
+        release.send(()).unwrap();
+        flush_rx
+            .recv_timeout(StdDuration::from_secs(5))
+            .expect("flush no terminó")
+            .unwrap();
+        if !exited_early {
+            exit_rx
+                .recv_timeout(StdDuration::from_secs(5))
+                .expect("finish no terminó");
+        }
+        flusher.join().unwrap();
+        exiter.join().unwrap();
+
+        let stored = repo.inner.get(&s.id).unwrap();
+        assert!(
+            stored.ended_at.is_some(),
+            "flush resucitó la sesión: {stored:?}"
+        );
+        assert_eq!(stored.exit_code, Some(0));
+        assert_eq!(stored.total_secs, 70);
+        assert_eq!(svc.live_count(), 0);
     }
 }
