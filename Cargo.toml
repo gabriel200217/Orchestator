@@ -12,6 +12,7 @@ orchestator-core = { path = "crates/core" }
 orchestator-sqlite = { path = "crates/adapter-sqlite" }
 orchestator-pty = { path = "crates/adapter-pty" }
 orchestator-agent-generic = { path = "crates/agent-generic" }
+orchestator-agent-claude-code = { path = "crates/agent-claude-code" }
 chrono = { version = "0.4.45", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -20,6 +21,8 @@ uuid = { version = "1.29", features = ["v4", "serde"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
 portable-pty = "0.9"
 which = "8"
+toml = "1"
+dirs = "7"
 tempfile = "3"
 tauri = { version = "2.12", features = [] }
 tauri-build = { version = "2.7", features = [] }
