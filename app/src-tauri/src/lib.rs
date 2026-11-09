@@ -70,6 +70,7 @@ pub fn run() {
             commands::project_sessions,
             commands::session_usage,
             commands::project_usage,
+            commands::dashboard,
         ])
         .build(tauri::generate_context!())
         .expect("error al construir Orchestator")

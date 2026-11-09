@@ -9,15 +9,20 @@ use orchestator_core::CoreResult;
 use orchestator_core::events::EventBus;
 use orchestator_core::ports::{Clock, SessionRepo, SystemClock};
 use orchestator_core::registry::AgentRegistry;
-use orchestator_core::services::{ProjectService, SessionDeps, SessionService, TelemetryService};
+use orchestator_core::services::{
+    DashboardService, ProjectService, SessionDeps, SessionService, TelemetryService,
+};
 use orchestator_pty::PortablePtySpawner;
-use orchestator_sqlite::{Db, SqliteProjectRepo, SqliteSessionRepo, SqliteUsageRepo};
+use orchestator_sqlite::{
+    Db, SqliteActivityRepo, SqliteProjectRepo, SqliteSessionRepo, SqliteUsageRepo,
+};
 
 pub const IDLE_MINUTES: i64 = 5;
 pub const DB_FILE: &str = "orchestator.db";
 pub const PRICING_FILE: &str = "pricing.toml";
 
 pub struct AppState {
+    pub dashboard: DashboardService,
     pub projects: ProjectService,
     pub sessions: Arc<SessionService>,
     pub agents: Arc<AgentRegistry>,
@@ -31,6 +36,7 @@ impl AppState {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let project_repo = Arc::new(SqliteProjectRepo::new(db.clone()));
         let usage_repo = Arc::new(SqliteUsageRepo::new(db.clone()));
+        let activity_repo = Arc::new(SqliteActivityRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
@@ -57,6 +63,7 @@ impl AppState {
         });
 
         Ok(Self {
+            dashboard: DashboardService::new(project_repo.clone(), activity_repo),
             projects: ProjectService::new(project_repo, clock),
             sessions,
             agents,
@@ -90,8 +97,17 @@ mod tests {
                 tags: vec![],
             })
             .unwrap();
-        assert_eq!(state.projects.list(false).unwrap(), vec![p]);
+        assert_eq!(state.projects.list(false).unwrap(), vec![p.clone()]);
         assert_eq!(state.sessions.live_count(), 0);
         assert_eq!(state.telemetry.active_count(), 0);
+
+        let dash = state.dashboard.build(&chrono::Local::now(), 30).unwrap();
+        assert_eq!(dash.projects.len(), 1);
+        assert_eq!(dash.projects[0].project_id, p.id);
+        let (today, _week) = state
+            .dashboard
+            .project_time(&p.id, &chrono::Local::now())
+            .unwrap();
+        assert_eq!(today.sessions, 0);
     }
 }

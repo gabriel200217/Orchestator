@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::Local;
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
-    NewProject, Project, ProjectId, Session, SessionId, TimeTotals, UsageTotals,
+    Dashboard, NewProject, Project, ProjectId, Session, SessionId, TimeTotals, UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
 use serde::Serialize;
@@ -129,17 +129,16 @@ pub fn project_time(
     state: State<'_, AppState>,
     project_id: ProjectId,
 ) -> Result<TimeSummary, String> {
-    let now = Local::now();
-    Ok(TimeSummary {
-        today: state
-            .sessions
-            .time_totals(&project_id, start_of_day(&now))
-            .map_err(err)?,
-        week: state
-            .sessions
-            .time_totals(&project_id, start_of_week(&now))
-            .map_err(err)?,
-    })
+    let (today, week) = state
+        .dashboard
+        .project_time(&project_id, &Local::now())
+        .map_err(err)?;
+    Ok(TimeSummary { today, week })
+}
+
+#[tauri::command]
+pub fn dashboard(state: State<'_, AppState>, days: u32) -> Result<Dashboard, String> {
+    state.dashboard.build(&Local::now(), days).map_err(err)
 }
 
 #[derive(Serialize)]
