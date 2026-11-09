@@ -9,8 +9,7 @@ use rusqlite::{Row, params};
 use crate::db::{Db, conv_err, storage};
 use crate::time::{from_ms, to_ms};
 
-const COLS: &str =
-    "id, project_id, agent_id, started_at, ended_at, total_secs, active_secs, exit_code";
+const COLS: &str = "id, project_id, agent_id, started_at, ended_at, total_secs, active_secs, exit_code, resumed_from";
 
 pub struct SqliteSessionRepo {
     db: Arc<Db>,
@@ -26,6 +25,7 @@ fn row_to_session(r: &Row<'_>) -> rusqlite::Result<Session> {
     let id: String = r.get(0)?;
     let project_id: String = r.get(1)?;
     let ended: Option<i64> = r.get(4)?;
+    let resumed: Option<String> = r.get(8)?;
     Ok(Session {
         id: id.parse().map_err(|e| conv_err(0, e))?,
         project_id: project_id.parse().map_err(|e| conv_err(1, e))?,
@@ -35,8 +35,9 @@ fn row_to_session(r: &Row<'_>) -> rusqlite::Result<Session> {
         total_secs: r.get(5)?,
         active_secs: r.get(6)?,
         exit_code: r.get(7)?,
-        // columna real en la migración 003 (Task 5)
-        resumed_from: None,
+        resumed_from: resumed
+            .map(|s| s.parse().map_err(|e| conv_err(8, e)))
+            .transpose()?,
     })
 }
 
@@ -45,7 +46,9 @@ impl SessionRepo for SqliteSessionRepo {
         self.db
             .conn()
             .execute(
-                &format!("INSERT INTO sessions ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"),
+                &format!(
+                    "INSERT INTO sessions ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+                ),
                 params![
                     s.id.to_string(),
                     s.project_id.to_string(),
@@ -54,7 +57,8 @@ impl SessionRepo for SqliteSessionRepo {
                     s.ended_at.map(to_ms),
                     s.total_secs,
                     s.active_secs,
-                    s.exit_code
+                    s.exit_code,
+                    s.resumed_from.map(|id| id.to_string())
                 ],
             )
             .map_err(storage)?;

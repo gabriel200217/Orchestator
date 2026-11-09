@@ -135,3 +135,16 @@ fn close_dangling_uses_total_secs() {
     );
     assert_eq!(repo.close_dangling().unwrap(), 0);
 }
+
+#[test]
+fn resumed_from_roundtrips() {
+    let (repo, p) = setup();
+    let first = session(&p, 0, 0, 0);
+    repo.insert(&first).unwrap();
+    let mut second = session(&p, 10, 0, 0);
+    second.resumed_from = Some(first.id);
+    repo.insert(&second).unwrap();
+    let list = repo.list_by_project(&p.id, 10).unwrap();
+    assert_eq!(list[0].resumed_from, Some(first.id));
+    assert_eq!(list[1].resumed_from, None);
+}

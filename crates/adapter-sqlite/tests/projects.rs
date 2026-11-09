@@ -72,3 +72,19 @@ fn file_db_persists_across_reopen() {
     assert_eq!(db.schema_version().unwrap(), latest_version());
     assert_eq!(SqliteProjectRepo::new(db).get(&p.id).unwrap(), Some(p));
 }
+
+#[test]
+fn newer_schema_version_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("o.db");
+    drop(Db::open(&path).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+    let err = Db::open(&path).err().expect("debía rechazar la BD");
+    assert!(
+        matches!(&err, orchestator_core::CoreError::Storage(m) if m.contains("más nueva")),
+        "{err}"
+    );
+}

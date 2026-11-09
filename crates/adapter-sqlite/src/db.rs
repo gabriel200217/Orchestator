@@ -8,6 +8,7 @@ use rusqlite::Connection;
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_projects.sql"),
     include_str!("../migrations/002_sessions.sql"),
+    include_str!("../migrations/003_usage.sql"),
 ];
 
 pub struct Db {
@@ -54,6 +55,17 @@ fn migrate(conn: &mut Connection) -> CoreResult<()> {
     let current: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(storage)?;
+    let latest = MIGRATIONS.len() as i64;
+    if current < 0 {
+        return Err(CoreError::Storage(format!(
+            "versión de esquema inválida (v{current})"
+        )));
+    }
+    if current > latest {
+        return Err(CoreError::Storage(format!(
+            "la base de datos fue creada por una versión más nueva de Orchestator (v{current} > v{latest})"
+        )));
+    }
     for (idx, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
         let tx = conn.transaction().map_err(storage)?;
         tx.execute_batch(sql).map_err(storage)?;
