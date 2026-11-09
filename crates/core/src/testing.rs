@@ -382,8 +382,7 @@ impl PricingTable for FakePricing {
     }
 }
 
-/// Repo de uso en memoria. `project_totals` filtra por `ts >= since` (aproximación
-/// del criterio real, que usa `started_at` de la sesión).
+/// Repo de uso en memoria. `project_totals` filtra por `ts >= since`, como el real.
 #[derive(Default)]
 pub struct InMemoryUsageRepo {
     rows: Mutex<Vec<AgentUsage>>,

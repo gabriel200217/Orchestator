@@ -6,6 +6,7 @@ use orchestator_core::ports::SessionRepo;
 use orchestator_core::{CoreError, CoreResult};
 use rusqlite::{Row, params};
 
+use crate::activity::COUNTED;
 use crate::db::{Db, conv_err, storage};
 use crate::time::{from_ms, to_ms};
 
@@ -128,7 +129,7 @@ impl SessionRepo for SqliteSessionRepo {
         let conn = self.db.conn();
         let mut stmt = conn
             .prepare(&format!(
-                "SELECT {COLS} FROM sessions WHERE project_id = ?1 ORDER BY started_at DESC LIMIT ?2"
+                "SELECT {COLS} FROM sessions s WHERE s.project_id = ?1 AND {COUNTED} \n                 ORDER BY s.started_at DESC LIMIT ?2"
             ))
             .map_err(storage)?;
         let sessions = stmt

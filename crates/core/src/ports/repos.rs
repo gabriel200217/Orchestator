@@ -33,7 +33,7 @@ pub trait UsageRepo: Send + Sync {
     /// Inserta ignorando los `message_id` ya existentes. Devuelve los insertados de verdad.
     fn record(&self, usages: &[AgentUsage]) -> CoreResult<Vec<AgentUsage>>;
     fn session_totals(&self, session_id: &SessionId) -> CoreResult<UsageTotals>;
-    /// Suma del uso de las sesiones del proyecto con `started_at >= since`.
+    /// Suma del uso del proyecto en mensajes con `ts >= since`.
     fn project_totals(
         &self,
         project_id: &ProjectId,

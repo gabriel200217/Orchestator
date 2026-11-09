@@ -108,13 +108,14 @@ fn session_totals_sum_and_count_unpriced() {
 }
 
 #[test]
-fn project_totals_filter_by_session_start() {
+fn project_totals_filter_by_message_ts() {
     let f = fx();
-    let old = session(&f, 0);
-    let new = session(&f, 1000);
-    f.usage
-        .record(&[u(old.id, "a", 1, 1.0, true), u(new.id, "b", 2, 2.0, true)])
-        .unwrap();
+    let s = session(&f, 0);
+    let mut old = u(s.id, "a", 1, 1.0, true);
+    old.ts = t(0);
+    let mut new = u(s.id, "b", 2, 2.0, true);
+    new.ts = t(1000);
+    f.usage.record(&[old, new]).unwrap();
     assert_eq!(
         f.usage
             .project_totals(&f.project.id, t(0))

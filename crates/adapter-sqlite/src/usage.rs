@@ -93,7 +93,7 @@ impl UsageRepo for SqliteUsageRepo {
             .query_row(
                 &format!(
                     "SELECT {SUMS} FROM agent_usage u JOIN sessions s ON s.id = u.session_id \
-                     WHERE s.project_id = ?1 AND s.started_at >= ?2"
+                     WHERE s.project_id = ?1 AND u.ts >= ?2"
                 ),
                 params![project_id.to_string(), to_ms(since)],
                 row_to_totals,

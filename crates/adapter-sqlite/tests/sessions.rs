@@ -148,3 +148,21 @@ fn resumed_from_roundtrips() {
     assert_eq!(list[0].resumed_from, Some(first.id));
     assert_eq!(list[1].resumed_from, None);
 }
+
+#[test]
+fn list_by_project_hides_failed_starts() {
+    let (repo, p) = setup();
+    let mut failed = session(&p, 0, 0, 0);
+    repo.insert(&failed).unwrap();
+    failed.ended_at = Some(t(0));
+    repo.update(&failed).unwrap();
+    let mut ok = session(&p, 10, 0, 0);
+    repo.insert(&ok).unwrap();
+    ok.ended_at = Some(t(20));
+    ok.total_secs = 10;
+    ok.exit_code = Some(1);
+    repo.update(&ok).unwrap();
+    let open = session(&p, 30, 0, 0);
+    repo.insert(&open).unwrap();
+    assert_eq!(repo.list_by_project(&p.id, 10).unwrap(), vec![open, ok]);
+}
