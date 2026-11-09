@@ -1,12 +1,34 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, onUsage } from "./api";
 import { Dashboard } from "./components/dashboard/Dashboard";
+import { Splitter } from "./components/Splitter";
+import { clampSplit, defaultSplit } from "./layout";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { ProjectView } from "./components/ProjectView";
 import { TerminalTabs, type ReopenMode } from "./components/TerminalTabs";
 import type { TerminalTab } from "./components/TerminalPane";
 import type { ProjectDto, Session } from "./types";
+
+const SPLIT_KEY = "layout.split";
+
+function loadSplit(): number | null {
+  try {
+    const n = Number(localStorage.getItem(SPLIT_KEY));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSplit(value: number | null) {
+  try {
+    if (value == null) localStorage.removeItem(SPLIT_KEY);
+    else localStorage.setItem(SPLIT_KEY, String(value));
+  } catch {
+    // Preferencia opcional: sin almacenamiento simplemente no se recuerda.
+  }
+}
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -23,6 +45,32 @@ function Shell() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
+
+  // Divisor entre el panel de arriba y las terminales. `split` = altura elegida
+  // (null = por defecto); se acota en cada render según la altura disponible.
+  const mainRef = useRef<HTMLElement>(null);
+  const [mainHeight, setMainHeight] = useState(0);
+  const [split, setSplit] = useState<number | null>(loadSplit);
+  const splitRef = useRef(split);
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setMainHeight(el.clientHeight));
+    ro.observe(el);
+    setMainHeight(el.clientHeight);
+    return () => ro.disconnect();
+  }, []);
+  const topHeight = split == null ? defaultSplit(mainHeight) : clampSplit(split, mainHeight);
+  const changeSplit = (value: number) => {
+    const next = clampSplit(value, mainHeight);
+    splitRef.current = next;
+    setSplit(next);
+  };
+  const resetSplit = () => {
+    splitRef.current = null;
+    setSplit(null);
+    saveSplit(null);
+  };
 
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.listProjects() });
   const agents = useQuery({ queryKey: ["agents"], queryFn: api.listAgents });
@@ -100,13 +148,16 @@ function Shell() {
   return (
     <div className="layout">
       <ProjectSidebar projects={list} agents={agentList} selectedId={selectedId} onSelect={setSelectedId} />
-      <main className="main">
-        {projects.error && <p className="error">{String(projects.error)}</p>}
-        {selected ? (
-          <ProjectView key={selected.id} project={selected} agents={agentList} onOpenAgent={openAgent} onArchived={() => setSelectedId(null)} />
-        ) : (
-          <Dashboard onSelect={setSelectedId} />
-        )}
+      <main className="main" ref={mainRef}>
+        <div className="main-top" style={mainHeight > 0 ? { height: topHeight } : undefined}>
+          {projects.error && <p className="error">{String(projects.error)}</p>}
+          {selected ? (
+            <ProjectView key={selected.id} project={selected} agents={agentList} onOpenAgent={openAgent} onArchived={() => setSelectedId(null)} />
+          ) : (
+            <Dashboard onSelect={setSelectedId} />
+          )}
+        </div>
+        <Splitter value={topHeight} max={mainHeight} onChange={changeSplit} onCommit={() => saveSplit(splitRef.current)} onReset={resetSplit} />
         <TerminalTabs
           tabs={tabs}
           activeKey={activeKey}
