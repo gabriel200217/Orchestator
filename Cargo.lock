@@ -2174,6 +2174,7 @@ name = "orchestator-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "orchestator-agent-claude-code",
  "orchestator-agent-generic",
  "orchestator-core",
  "orchestator-pty",

@@ -20,6 +20,7 @@ orchestator-core.workspace = true
 orchestator-sqlite.workspace = true
 orchestator-pty.workspace = true
 orchestator-agent-generic.workspace = true
+orchestator-agent-claude-code.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

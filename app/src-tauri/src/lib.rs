@@ -11,13 +11,14 @@ use tauri::Manager;
 use crate::state::AppState;
 
 const FLUSH_EVERY: Duration = Duration::from_secs(30);
+const TELEMETRY_EVERY: Duration = Duration::from_secs(3);
 
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let state = AppState::init(&dir.join("orchestator.db"))?;
+            let state = AppState::init(&dir)?;
             let sessions = state.sessions.clone();
             app.manage(state);
             // Persistencia periódica: un crash pierde como mucho 30 s de datos.
@@ -28,6 +29,18 @@ pub fn run() {
                         std::thread::sleep(FLUSH_EVERY);
                         if let Err(e) = sessions.flush() {
                             eprintln!("flush de sesiones falló: {e}");
+                        }
+                    }
+                })?;
+            // Telemetría en vivo: lee transcripts nuevos y publica `UsageRecorded`.
+            let telemetry = app.state::<AppState>().telemetry.clone();
+            std::thread::Builder::new()
+                .name("telemetry-poll".into())
+                .spawn(move || {
+                    loop {
+                        std::thread::sleep(TELEMETRY_EVERY);
+                        if let Err(e) = telemetry.poll_all() {
+                            eprintln!("sondeo de telemetría falló: {e}");
                         }
                     }
                 })?;

@@ -70,6 +70,7 @@ pub fn session_start(
     state: State<'_, AppState>,
     project_id: ProjectId,
     agent_id: Option<String>,
+    resume_from: Option<SessionId>,
     cols: u16,
     rows: u16,
     on_event: Channel<TermEvent>,
@@ -80,6 +81,7 @@ pub fn session_start(
         .start(
             &project_id,
             agent_id.as_deref(),
+            resume_from,
             PtySize { cols, rows },
             sink,
         )

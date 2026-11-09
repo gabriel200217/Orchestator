@@ -4,11 +4,13 @@ use std::sync::{Arc, Mutex, Weak};
 use chrono::{DateTime, Duration, Utc};
 
 use crate::domain::{ActivitySegment, ProjectId, Session, SessionId, TimeTotals};
+use crate::events::{DomainEvent, EventBus};
 use crate::ports::{
     Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, SessionRepo,
+    TelemetryCtx,
 };
 use crate::registry::AgentRegistry;
-use crate::services::ActivityTracker;
+use crate::services::{ActivityTracker, TelemetryService};
 use crate::{CoreError, CoreResult};
 
 pub struct SessionDeps {
@@ -18,6 +20,8 @@ pub struct SessionDeps {
     pub pty: Arc<dyn PtySpawner>,
     pub clock: Arc<dyn Clock>,
     pub idle: Duration,
+    pub telemetry: Arc<TelemetryService>,
+    pub events: Arc<EventBus>,
 }
 
 struct LiveSession {
@@ -28,6 +32,9 @@ struct LiveSession {
 
 /// Orquesta sesiones de agente: lanza el PTY, mide actividad y persiste.
 /// Orden de locks: `persist` → `live` → `tracker`. Nunca al revés.
+/// Telemetría y eventos quedan fuera del orden de locks: lo único que se llama con
+/// `live` tomado es `TelemetryService::register` (que nunca toma `live`), y
+/// `EventBus::publish` se llama siempre sin locks.
 pub struct SessionService {
     deps: SessionDeps,
     live: Mutex<HashMap<SessionId, LiveSession>>,
@@ -55,6 +62,7 @@ impl SessionService {
         self: &Arc<Self>,
         project_id: &ProjectId,
         agent_id: Option<&str>,
+        resume_from: Option<SessionId>,
         size: PtySize,
         sink: Arc<dyn OutputSink>,
     ) -> CoreResult<Session> {
@@ -75,15 +83,27 @@ impl SessionService {
             .agents
             .get(agent_id)
             .ok_or_else(|| CoreError::Agent(format!("agente desconocido '{agent_id}'")))?;
+        if resume_from.is_some() && !agent.supports_resume() {
+            return Err(CoreError::Validation(format!(
+                "el agente '{}' no permite continuar conversaciones",
+                agent.id()
+            )));
+        }
+
         let now = self.deps.clock.now();
-        let session = Session::start(project.id, agent.id().to_string(), now);
+        let mut session = Session::start(project.id, agent.id().to_string(), now);
+        session.resumed_from = resume_from;
         let spec = agent.command(
             &project,
             &LaunchCtx {
                 session_id: session.id,
-                resume_from: None,
+                resume_from,
             },
         )?;
+        let telemetry = agent.telemetry(&TelemetryCtx {
+            session_id: session.id,
+            project_path: project.path.clone(),
+        });
         let tracker = Arc::new(Mutex::new(ActivityTracker::new(self.deps.idle)));
         tracker.lock().unwrap().record(now);
         self.deps.sessions.insert(&session)?;
@@ -109,6 +129,17 @@ impl SessionService {
                         tracker,
                     },
                 );
+                // Registrar con `live` tomado: un `finish` inmediato espera a `live`
+                // y encontrará la fuente registrada (no queda huérfana).
+                if let Some(source) = telemetry {
+                    self.deps.telemetry.register(session.id, project.id, source);
+                }
+                drop(live);
+                // Con un proceso que termina al instante, `SessionEnded` puede
+                // publicarse antes que `SessionStarted`.
+                self.deps
+                    .events
+                    .publish(&DomainEvent::SessionStarted(session.clone()));
                 Ok(session)
             }
             Err(err) => {
@@ -151,14 +182,14 @@ impl SessionService {
             .remove(id)
             .ok_or_else(|| not_live(id))?;
         let _ = entry.handle.kill();
-        self.finalize(entry, None)
+        self.end(entry, None)
     }
 
     pub fn close_all(&self) {
         let entries: Vec<LiveSession> = self.live.lock().unwrap().drain().map(|(_, e)| e).collect();
         for entry in entries {
             let _ = entry.handle.kill();
-            let _ = self.finalize(entry, None);
+            let _ = self.end(entry, None);
         }
     }
 
@@ -216,8 +247,24 @@ impl SessionService {
     fn finish(&self, id: &SessionId, exit_code: Option<i32>) {
         let entry = self.live.lock().unwrap().remove(id);
         if let Some(entry) = entry {
-            let _ = self.finalize(entry, exit_code);
+            let _ = self.end(entry, exit_code);
         }
+    }
+
+    /// Finaliza (persistencia), cierra la telemetría (última lectura) y publica
+    /// `SessionEnded`. Requiere que `entry` ya no esté en `live` y que no haya locks tomados.
+    fn end(&self, entry: LiveSession, exit_code: Option<i32>) -> CoreResult<Session> {
+        let id = entry.session.id;
+        let result = self.finalize(entry, exit_code);
+        if let Err(e) = self.deps.telemetry.finish(&id) {
+            eprintln!("telemetría de la sesión {id}: {e}");
+        }
+        if let Ok(session) = &result {
+            self.deps
+                .events
+                .publish(&DomainEvent::SessionEnded(session.clone()));
+        }
+        result
     }
 
     /// Requiere que `entry` ya se haya quitado de `live` y que no se tenga `live` bloqueado.
@@ -289,6 +336,10 @@ mod tests {
         projects: Arc<InMemoryProjectRepo>,
         project: Project,
         sink: Arc<RecordingSink>,
+        telemetry: Arc<TelemetryService>,
+        usage: Arc<InMemoryUsageRepo>,
+        tel: FakeTelemetry,
+        log: EventLog,
     }
 
     const SIZE: PtySize = PtySize { cols: 80, rows: 24 };
@@ -308,12 +359,29 @@ mod tests {
         )
         .unwrap();
         projects.insert(&project).unwrap();
+        let tel = FakeTelemetry::default();
         let mut agents = AgentRegistry::new();
         agents
-            .register(Arc::new(StaticAgent::new("fake", "fake-agent")))
+            .register(Arc::new(
+                StaticAgent::new("fake", "fake-agent")
+                    .resumable()
+                    .with_telemetry(tel.clone()),
+            ))
+            .unwrap();
+        agents
+            .register(Arc::new(StaticAgent::new("plain", "plain-agent")))
             .unwrap();
         let pty = Arc::new(FakePtySpawner::default());
         let repo = Arc::new(InMemorySessionRepo::default());
+        let events = Arc::new(EventBus::new());
+        let log = EventLog::default();
+        log.attach(&events);
+        let usage = Arc::new(InMemoryUsageRepo::default());
+        let telemetry = Arc::new(TelemetryService::new(
+            usage.clone(),
+            Arc::new(FakePricing { per_token: 0.0 }),
+            events.clone(),
+        ));
         let svc = SessionService::new(SessionDeps {
             projects: projects.clone(),
             sessions: repo.clone(),
@@ -321,6 +389,8 @@ mod tests {
             pty: pty.clone(),
             clock: clock.clone(),
             idle: Duration::minutes(5),
+            telemetry: telemetry.clone(),
+            events,
         });
         Fx {
             svc,
@@ -330,12 +400,16 @@ mod tests {
             projects,
             project,
             sink: Arc::new(RecordingSink::default()),
+            telemetry,
+            usage,
+            tel,
+            log,
         }
     }
 
     fn start(f: &Fx) -> Session {
         f.svc
-            .start(&f.project.id, None, SIZE, f.sink.clone())
+            .start(&f.project.id, None, None, SIZE, f.sink.clone())
             .unwrap()
     }
 
@@ -365,7 +439,7 @@ mod tests {
         let f = fx();
         let r = f
             .svc
-            .start(&f.project.id, Some("nope"), SIZE, f.sink.clone());
+            .start(&f.project.id, Some("nope"), None, SIZE, f.sink.clone());
         assert!(matches!(r, Err(CoreError::Agent(_))));
         assert_eq!(f.pty.count(), 0);
     }
@@ -376,7 +450,7 @@ mod tests {
         let mut p = f.project.clone();
         p.archived = true;
         f.projects.update(&p).unwrap();
-        let r = f.svc.start(&p.id, None, SIZE, f.sink.clone());
+        let r = f.svc.start(&p.id, None, None, SIZE, f.sink.clone());
         assert!(matches!(r, Err(CoreError::Validation(_))));
     }
 
@@ -486,7 +560,7 @@ mod tests {
         let f = fx();
         f.pty.fail_next();
         assert!(matches!(
-            f.svc.start(&f.project.id, None, SIZE, f.sink.clone()),
+            f.svc.start(&f.project.id, None, None, SIZE, f.sink.clone()),
             Err(CoreError::Terminal(_))
         ));
         let history = f.svc.history(&f.project.id, 10).unwrap();
@@ -579,9 +653,11 @@ mod tests {
             pty: base.pty.clone(),
             clock: base.clock.clone(),
             idle: Duration::minutes(5),
+            telemetry: base.telemetry.clone(),
+            events: Arc::new(EventBus::new()),
         });
         let s = svc
-            .start(&base.project.id, None, SIZE, base.sink.clone())
+            .start(&base.project.id, None, None, SIZE, base.sink.clone())
             .unwrap();
         base.clock.advance(30);
         base.pty.last().emit(b"x");
@@ -634,5 +710,95 @@ mod tests {
         assert_eq!(stored.exit_code, Some(0));
         assert_eq!(stored.total_secs, 70);
         assert_eq!(svc.live_count(), 0);
+    }
+
+    #[test]
+    fn start_registers_telemetry_and_publishes_started() {
+        let f = fx();
+        let s = start(&f);
+        assert_eq!(f.telemetry.active_count(), 1);
+        assert_eq!(f.log.events(), vec![DomainEvent::SessionStarted(s)]);
+    }
+
+    #[test]
+    fn agents_without_telemetry_register_nothing() {
+        let f = fx();
+        f.svc
+            .start(&f.project.id, Some("plain"), None, SIZE, f.sink.clone())
+            .unwrap();
+        assert_eq!(f.telemetry.active_count(), 0);
+        assert_eq!(f.log.events().len(), 1);
+    }
+
+    #[test]
+    fn exit_flushes_telemetry_and_publishes_ended() {
+        let f = fx();
+        let s = start(&f);
+        f.tel.push(vec![usage(s.id, "m1", 3, 4)]);
+        f.clock.advance(5);
+        f.pty.last().exit(Some(0));
+        assert_eq!(f.telemetry.active_count(), 0);
+        assert_eq!(f.usage.rows().len(), 1);
+        match f.log.events().last() {
+            Some(DomainEvent::SessionEnded(ended)) => {
+                assert_eq!(ended.id, s.id);
+                assert_eq!(ended.exit_code, Some(0));
+            }
+            other => panic!("evento inesperado: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn close_and_close_all_unregister_telemetry() {
+        let f = fx();
+        let a = start(&f);
+        start(&f);
+        f.svc.close(&a.id).unwrap();
+        assert_eq!(f.telemetry.active_count(), 1);
+        f.svc.close_all();
+        assert_eq!(f.telemetry.active_count(), 0);
+        let ended = f
+            .log
+            .events()
+            .iter()
+            .filter(|e| matches!(e, DomainEvent::SessionEnded(_)))
+            .count();
+        assert_eq!(ended, 2);
+    }
+
+    #[test]
+    fn resume_from_reaches_the_agent_and_the_session() {
+        let f = fx();
+        let first = start(&f);
+        f.svc.close(&first.id).unwrap();
+        let second = f
+            .svc
+            .start(&f.project.id, None, Some(first.id), SIZE, f.sink.clone())
+            .unwrap();
+        assert_eq!(second.resumed_from, Some(first.id));
+        assert_eq!(
+            f.pty.last().spec.args,
+            vec![
+                "--session".to_string(),
+                second.id.to_string(),
+                "--resume".into(),
+                first.id.to_string()
+            ]
+        );
+        assert_eq!(f.repo.get(&second.id).unwrap().resumed_from, Some(first.id));
+    }
+
+    #[test]
+    fn resume_is_rejected_for_agents_without_support() {
+        let f = fx();
+        let r = f.svc.start(
+            &f.project.id,
+            Some("plain"),
+            Some(SessionId::new()),
+            SIZE,
+            f.sink.clone(),
+        );
+        assert!(matches!(r, Err(CoreError::Validation(_))));
+        assert_eq!(f.pty.count(), 0);
     }
 }
