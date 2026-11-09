@@ -2418,6 +2418,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "orchestator-git"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "orchestator-core",
+ "tempfile",
+]
+
+[[package]]
 name = "orchestator-pty"
 version = "0.1.0"
 dependencies = [

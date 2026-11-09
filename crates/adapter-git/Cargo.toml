@@ -1,0 +1,12 @@
+[package]
+name = "orchestator-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+orchestator-core.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
