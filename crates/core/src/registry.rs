@@ -36,6 +36,7 @@ impl AgentRegistry {
             .map(|a| AgentInfo {
                 id: a.id().to_string(),
                 name: a.name().to_string(),
+                supports_resume: a.supports_resume(),
             })
             .collect()
     }
@@ -57,6 +58,16 @@ mod tests {
         assert!(r.get("nope").is_none());
         let ids: Vec<String> = r.list().into_iter().map(|a| a.id).collect();
         assert_eq!(ids, vec!["shell", "claude-code"]);
+    }
+
+    #[test]
+    fn list_reports_resume_support() {
+        let mut r = AgentRegistry::new();
+        r.register(Arc::new(StaticAgent::new("a", "a"))).unwrap();
+        r.register(Arc::new(StaticAgent::new("b", "b").resumable()))
+            .unwrap();
+        let flags: Vec<bool> = r.list().into_iter().map(|a| a.supports_resume).collect();
+        assert_eq!(flags, vec![false, true]);
     }
 
     #[test]

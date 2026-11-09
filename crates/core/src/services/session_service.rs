@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex, Weak};
 use chrono::{DateTime, Duration, Utc};
 
 use crate::domain::{ActivitySegment, ProjectId, Session, SessionId, TimeTotals};
-use crate::ports::{Clock, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, SessionRepo};
+use crate::ports::{
+    Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, SessionRepo,
+};
 use crate::registry::AgentRegistry;
 use crate::services::ActivityTracker;
 use crate::{CoreError, CoreResult};
@@ -73,10 +75,15 @@ impl SessionService {
             .agents
             .get(agent_id)
             .ok_or_else(|| CoreError::Agent(format!("agente desconocido '{agent_id}'")))?;
-        let spec = agent.command(&project)?;
-
         let now = self.deps.clock.now();
         let session = Session::start(project.id, agent.id().to_string(), now);
+        let spec = agent.command(
+            &project,
+            &LaunchCtx {
+                session_id: session.id,
+                resume_from: None,
+            },
+        )?;
         let tracker = Arc::new(Mutex::new(ActivityTracker::new(self.deps.idle)));
         tracker.lock().unwrap().record(now);
         self.deps.sessions.insert(&session)?;
@@ -341,6 +348,16 @@ mod tests {
         assert_eq!(f.pty.last().spec.cwd, f.project.path);
         assert_eq!(f.repo.get(&s.id).unwrap().ended_at, None);
         assert_eq!(f.svc.live_count(), 1);
+    }
+
+    #[test]
+    fn spec_receives_the_session_id() {
+        let f = fx();
+        let s = start(&f);
+        assert_eq!(
+            f.pty.last().spec.args,
+            vec!["--session".to_string(), s.id.to_string()]
+        );
     }
 
     #[test]

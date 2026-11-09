@@ -7,8 +7,8 @@ use chrono::{DateTime, Duration, Utc};
 
 use crate::domain::{ActivitySegment, Project, ProjectId, Session, SessionId, TimeTotals};
 use crate::ports::{
-    AgentAdapter, Clock, CommandSpec, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner,
-    SessionRepo,
+    AgentAdapter, Clock, CommandSpec, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize,
+    PtySpawner, SessionRepo,
 };
 use crate::{CoreError, CoreResult};
 
@@ -76,9 +76,11 @@ impl ProjectRepo for InMemoryProjectRepo {
 }
 
 /// Agente que devuelve siempre `program` sin tocar el sistema de archivos.
+/// Sus argumentos reflejan el `LaunchCtx`: `--session <id> [--resume <prev>]`.
 pub struct StaticAgent {
     pub id: String,
     pub program: String,
+    resumable: bool,
 }
 
 impl StaticAgent {
@@ -86,7 +88,13 @@ impl StaticAgent {
         Self {
             id: id.into(),
             program: program.into(),
+            resumable: false,
         }
+    }
+
+    pub fn resumable(mut self) -> Self {
+        self.resumable = true;
+        self
     }
 }
 
@@ -97,13 +105,20 @@ impl AgentAdapter for StaticAgent {
     fn name(&self) -> &str {
         &self.id
     }
-    fn command(&self, project: &Project) -> CoreResult<CommandSpec> {
+    fn command(&self, project: &Project, ctx: &LaunchCtx) -> CoreResult<CommandSpec> {
+        let mut args = vec!["--session".to_string(), ctx.session_id.to_string()];
+        if let Some(prev) = ctx.resume_from {
+            args.extend(["--resume".to_string(), prev.to_string()]);
+        }
         Ok(CommandSpec {
             program: self.program.clone(),
-            args: vec![],
+            args,
             cwd: project.path.clone(),
             env: vec![],
         })
+    }
+    fn supports_resume(&self) -> bool {
+        self.resumable
     }
 }
 

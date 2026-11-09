@@ -1,7 +1,9 @@
 use chrono::{DateTime, Utc};
 
 use crate::CoreResult;
-use crate::domain::{ActivitySegment, Project, ProjectId, Session, SessionId, TimeTotals};
+use crate::domain::{
+    ActivitySegment, AgentUsage, Project, ProjectId, Session, SessionId, TimeTotals, UsageTotals,
+};
 
 pub trait ProjectRepo: Send + Sync {
     fn insert(&self, project: &Project) -> CoreResult<()>;
@@ -25,4 +27,16 @@ pub trait SessionRepo: Send + Sync {
     /// Cierra sesiones que quedaron abiertas por un crash:
     /// `ended_at = started_at + total_secs`. Devuelve cuántas cerró.
     fn close_dangling(&self) -> CoreResult<usize>;
+}
+
+pub trait UsageRepo: Send + Sync {
+    /// Inserta ignorando los `message_id` ya existentes. Devuelve los insertados de verdad.
+    fn record(&self, usages: &[AgentUsage]) -> CoreResult<Vec<AgentUsage>>;
+    fn session_totals(&self, session_id: &SessionId) -> CoreResult<UsageTotals>;
+    /// Suma del uso de las sesiones del proyecto con `started_at >= since`.
+    fn project_totals(
+        &self,
+        project_id: &ProjectId,
+        since: DateTime<Utc>,
+    ) -> CoreResult<UsageTotals>;
 }
