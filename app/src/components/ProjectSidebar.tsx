@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AgentInfo, ProjectDto } from "../types";
 import { ProjectForm } from "./ProjectForm";
+import { ProjectTimeBadge } from "./ProjectTimeBadge";
 
 interface Props {
   projects: ProjectDto[];
@@ -23,6 +24,7 @@ export function ProjectSidebar({ projects, agents, selectedId, onSelect }: Props
           <li key={p.id} className={p.id === selectedId ? "selected" : ""} onClick={() => onSelect(p.id)}>
             <span className="name">{p.name}</span>
             {!p.pathExists && <span className="warn" title="La ruta no existe">⚠</span>}
+            <ProjectTimeBadge projectId={p.id} />
           </li>
         ))}
       </ul>

@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
+use chrono::Local;
 use orchestator_core::CoreError;
-use orchestator_core::domain::{NewProject, Project, ProjectId, Session, SessionId};
+use orchestator_core::domain::{NewProject, Project, ProjectId, Session, SessionId, TimeTotals};
 use orchestator_core::ports::{AgentInfo, PtySize};
 use serde::Serialize;
 use tauri::State;
 use tauri::ipc::Channel;
 
+use crate::periods::{start_of_day, start_of_week};
 use crate::state::AppState;
 use crate::term_sink::{ChannelSink, TermEvent};
 
@@ -86,4 +88,25 @@ pub fn session_resize(state: State<'_, AppState>, id: SessionId, cols: u16, rows
 #[tauri::command(async)]
 pub fn session_close(state: State<'_, AppState>, id: SessionId) -> Result<Session, String> {
     state.sessions.close(&id).map_err(err)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeSummary {
+    pub today: TimeTotals,
+    pub week: TimeTotals,
+}
+
+#[tauri::command]
+pub fn project_time(state: State<'_, AppState>, project_id: ProjectId) -> Result<TimeSummary, String> {
+    let now = Local::now();
+    Ok(TimeSummary {
+        today: state.sessions.time_totals(&project_id, start_of_day(&now)).map_err(err)?,
+        week: state.sessions.time_totals(&project_id, start_of_week(&now)).map_err(err)?,
+    })
+}
+
+#[tauri::command]
+pub fn project_sessions(state: State<'_, AppState>, project_id: ProjectId) -> Result<Vec<Session>, String> {
+    state.sessions.history(&project_id, 20).map_err(err)
 }

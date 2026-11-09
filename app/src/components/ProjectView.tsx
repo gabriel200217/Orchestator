@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import type { AgentInfo, ProjectDto } from "../types";
 import { ProjectForm } from "./ProjectForm";
+import { MetricsPanel } from "./MetricsPanel";
 
 interface Props {
   project: ProjectDto;
@@ -54,6 +55,7 @@ export function ProjectView({ project, agents, onOpenAgent, onArchived }: Props)
         </div>
       </header>
       {archive.error && <p className="error">{String(archive.error)}</p>}
+      <MetricsPanel projectId={project.id} />
     </section>
   );
 }
