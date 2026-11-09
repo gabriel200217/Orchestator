@@ -83,6 +83,7 @@ function Shell() {
     qc.invalidateQueries({ queryKey: ["sessions"] });
     qc.invalidateQueries({ queryKey: ["dashboard"] });
     qc.invalidateQueries({ queryKey: ["tools"] });
+    qc.invalidateQueries({ queryKey: ["git"] });
   }, [qc]);
 
   // Consumo en vivo: cada evento invalida las consultas de uso y de sesiones.
@@ -92,6 +93,7 @@ function Shell() {
       qc.invalidateQueries({ queryKey: ["sessions"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["tools"] });
+      qc.invalidateQueries({ queryKey: ["git"] });
     });
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});

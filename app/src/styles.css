@@ -93,3 +93,8 @@ table.tools th, table.tools td { text-align: left; padding: 4px 6px; border-bott
 .show-all { margin-top: 6px; }
 .expand { border: none; background: transparent; padding: 0 4px; }
 tr.tools-row > td { background: #12151c; padding: 6px 12px 10px; }
+.git-panel { margin-top: 12px; }
+.git-panel h3, .git-section h3 { margin: 0; font-size: 14px; }
+.git-section { margin-top: 16px; }
+.git-add { color: #4caf7a; }
+.git-del { color: #e06c6c; }
