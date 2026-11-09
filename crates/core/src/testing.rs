@@ -321,3 +321,19 @@ impl SessionRepo for InMemorySessionRepo {
         Ok(n)
     }
 }
+
+use crate::events::{DomainEvent, EventBus};
+
+/// Registra todos los eventos publicados en un bus.
+#[derive(Clone, Default)]
+pub struct EventLog(Arc<Mutex<Vec<DomainEvent>>>);
+
+impl EventLog {
+    pub fn attach(&self, bus: &EventBus) {
+        let log = self.0.clone();
+        bus.subscribe(move |e| log.lock().unwrap().push(e.clone()));
+    }
+    pub fn events(&self) -> Vec<DomainEvent> {
+        self.0.lock().unwrap().clone()
+    }
+}
