@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, onUsage } from "./api";
+import { Dashboard } from "./components/dashboard/Dashboard";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { ProjectView } from "./components/ProjectView";
 import { TerminalTabs, type ReopenMode } from "./components/TerminalTabs";
@@ -32,6 +33,7 @@ function Shell() {
   const refreshMetrics = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["time"] });
     qc.invalidateQueries({ queryKey: ["sessions"] });
+    qc.invalidateQueries({ queryKey: ["dashboard"] });
   }, [qc]);
 
   // Consumo en vivo: cada evento invalida las consultas de uso y de sesiones.
@@ -39,6 +41,7 @@ function Shell() {
     const unlisten = onUsage(() => {
       qc.invalidateQueries({ queryKey: ["usage"] });
       qc.invalidateQueries({ queryKey: ["sessions"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
     });
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});
@@ -102,7 +105,7 @@ function Shell() {
         {selected ? (
           <ProjectView key={selected.id} project={selected} agents={agentList} onOpenAgent={openAgent} onArchived={() => setSelectedId(null)} />
         ) : (
-          <p className="muted empty">Selecciona o crea un proyecto.</p>
+          <Dashboard onSelect={setSelectedId} />
         )}
         <TerminalTabs
           tabs={tabs}
