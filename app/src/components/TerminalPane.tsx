@@ -43,11 +43,16 @@ export function TerminalPane({ tab, active, onStarted, onExit }: Props) {
     fitRef.current = fit;
 
     let disposed = false;
+    let exited = false;
+    // Entrada (o respuestas automáticas de xterm) antes de que la sesión exista.
+    const pending: string[] = [];
     const channel = new Channel<TermEvent>();
     channel.onmessage = (ev) => {
       if (ev.type === "output") {
         term.write(ev.data);
       } else {
+        exited = true;
+        pending.length = 0;
         const suffix = ev.code != null ? ` (código ${ev.code})` : "";
         term.write(`\r\n\x1b[90m[proceso terminado${suffix}]\x1b[0m\r\n`);
         sessionIdRef.current = null;
@@ -62,10 +67,15 @@ export function TerminalPane({ tab, active, onStarted, onExit }: Props) {
           api.closeSession(s.id).catch(() => {});
           return;
         }
-        sessionIdRef.current = s.id;
+        if (!exited) {
+          sessionIdRef.current = s.id;
+          for (const d of pending.splice(0)) api.writeSession(s.id, d).catch(() => {});
+        }
         onStarted(tab.key, s);
       })
       .catch((e) => {
+        exited = true;
+        pending.length = 0;
         term.write(`\x1b[31m${String(e)}\x1b[0m\r\n`);
         onExit(tab.key, null);
       });
@@ -73,6 +83,7 @@ export function TerminalPane({ tab, active, onStarted, onExit }: Props) {
     const dataSub = term.onData((d) => {
       const id = sessionIdRef.current;
       if (id) api.writeSession(id, d).catch(() => {});
+      else if (!exited) pending.push(d);
     });
     const resizeSub = term.onResize(({ cols, rows }) => {
       const id = sessionIdRef.current;
@@ -85,6 +96,8 @@ export function TerminalPane({ tab, active, onStarted, onExit }: Props) {
       resizeSub.dispose();
       const id = sessionIdRef.current;
       if (id) api.closeSession(id).catch(() => {});
+      // El Exit provocado por el kill llega después: no escribir en un xterm destruido.
+      channel.onmessage = () => {};
       term.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
