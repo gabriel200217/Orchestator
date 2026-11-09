@@ -10,12 +10,14 @@ use orchestator_core::events::EventBus;
 use orchestator_core::ports::{Clock, SessionRepo, SystemClock};
 use orchestator_core::registry::AgentRegistry;
 use orchestator_core::services::{
-    DashboardService, ProjectService, SessionDeps, SessionService, TelemetryService, ToolService,
+    DashboardService, GitDeps, GitService, ProjectService, SessionDeps, SessionService,
+    TelemetryService, ToolService,
 };
+use orchestator_git::GitCli;
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
-    Db, SqliteActivityRepo, SqliteProjectRepo, SqliteSessionRepo, SqliteToolCallRepo,
-    SqliteUsageRepo,
+    Db, SqliteActivityRepo, SqliteProjectRepo, SqliteSessionPendingRepo, SqliteSessionRepo,
+    SqliteToolCallRepo, SqliteUsageRepo,
 };
 
 pub const IDLE_MINUTES: i64 = 5;
@@ -30,6 +32,7 @@ pub struct AppState {
     pub telemetry: Arc<TelemetryService>,
     pub events: Arc<EventBus>,
     pub tools: Arc<ToolService>,
+    pub git: Arc<GitService>,
 }
 
 impl AppState {
@@ -40,10 +43,20 @@ impl AppState {
         let usage_repo = Arc::new(SqliteUsageRepo::new(db.clone()));
         let tool_repo = Arc::new(SqliteToolCallRepo::new(db.clone()));
         let activity_repo = Arc::new(SqliteActivityRepo::new(db.clone()));
+        let pending_repo = Arc::new(SqliteSessionPendingRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
         let events = Arc::new(EventBus::new());
+        let git = GitService::new(GitDeps {
+            vcs: Arc::new(GitCli::new()),
+            projects: project_repo.clone(),
+            sessions: session_repo.clone(),
+            pending: pending_repo,
+            clock: clock.clone(),
+            events: events.clone(),
+        });
+        git.subscribe(&events);
         let pricing = Arc::new(TomlPricing::load_or_create(&data_dir.join(PRICING_FILE)));
         let telemetry = Arc::new(TelemetryService::new(
             usage_repo,
@@ -84,6 +97,7 @@ impl AppState {
             telemetry,
             events,
             tools,
+            git,
         })
     }
 }
@@ -126,5 +140,10 @@ mod tests {
         assert_eq!(today.sessions, 0);
         assert!(agents[1].has_telemetry && !agents[0].has_telemetry);
         assert_eq!(state.tools.backfill().unwrap(), 0);
+        // La carpeta temporal no es un repo: todo "sin git", sin errores.
+        let report = state.git.git_stats(&chrono::Local::now(), 7, None).unwrap();
+        assert!(report.by_project.is_empty() && report.errors.is_empty());
+        assert_eq!(report.without_repo, 1);
+        state.git.drain();
     }
 }

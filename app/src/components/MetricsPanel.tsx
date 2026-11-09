@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { formatCost, formatDuration, formatTokens, totalTokens } from "../format";
-import type { Session, SessionRow } from "../types";
+import { formatGitCell } from "../git";
+import type { Session, SessionGit, SessionRow } from "../types";
+import { GitPanel } from "./GitPanel";
 import { ToolTable } from "./ToolTable";
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -23,6 +25,9 @@ export function MetricsPanel({ projectId }: { projectId: string }) {
   const time = useQuery({ queryKey: ["time", projectId], queryFn: () => api.projectTime(projectId), refetchInterval: 30_000 });
   const usage = useQuery({ queryKey: ["usage", "project", projectId], queryFn: () => api.projectUsage(projectId), refetchInterval: 30_000 });
   const sessions = useQuery({ queryKey: ["sessions", projectId], queryFn: () => api.projectSessions(projectId), refetchInterval: 30_000 });
+  const git = useQuery({ queryKey: ["git", "sessions", projectId], queryFn: () => api.sessionGit(projectId), refetchInterval: 30_000 });
+  const gitById = new Map((git.data ?? []).map((g) => [g.sessionId, g]));
+  const showGit = (git.data ?? []).some((g) => g.hasRepo);
   const agents = useQuery({ queryKey: ["agents"], queryFn: api.listAgents });
   const withTelemetry = new Set((agents.data ?? []).filter((a) => a.hasTelemetry).map((a) => a.id));
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -54,13 +59,14 @@ export function MetricsPanel({ projectId }: { projectId: string }) {
         <p className="warn-text">Precio desconocido en {u.week.unpricedMessages} mensaje(s) esta semana: revisa pricing.toml.</p>
       )}
       {error && <p className="error">{String(error)}</p>}
+      <GitPanel projectId={projectId} />
       <table className="sessions">
         <thead>
-          <tr><th aria-label="Herramientas" /><th>Inicio</th><th>Agente</th><th>Activo</th><th>Total</th><th>Tokens</th><th>Costo</th><th>Estado</th></tr>
+          <tr><th aria-label="Herramientas" /><th>Inicio</th><th>Agente</th><th>Activo</th><th>Total</th><th>Tokens</th><th>Costo</th>{showGit && <th>Git</th>}<th>Estado</th></tr>
         </thead>
         <tbody>
           {(sessions.data ?? []).map((s) => (
-            <SessionRows key={s.id} s={s} expandable={withTelemetry.has(s.agentId)} open={open.has(s.id)} onToggle={() => toggle(s.id)} />
+            <SessionRows key={s.id} s={s} git={gitById.get(s.id)} showGit={showGit} expandable={withTelemetry.has(s.agentId)} open={open.has(s.id)} onToggle={() => toggle(s.id)} />
           ))}
         </tbody>
       </table>
@@ -78,12 +84,15 @@ function SessionTools({ id }: { id: string }) {
 
 interface RowsProps {
   s: SessionRow;
+  git: SessionGit | undefined;
+  showGit: boolean;
   expandable: boolean;
   open: boolean;
   onToggle: () => void;
 }
 
-function SessionRows({ s, expandable, open, onToggle }: RowsProps) {
+function SessionRows({ s, git, showGit, expandable, open, onToggle }: RowsProps) {
+  const cell = formatGitCell(git);
   return (
     <>
       <tr>
@@ -100,11 +109,12 @@ function SessionRows({ s, expandable, open, onToggle }: RowsProps) {
         <td>{formatDuration(s.totalSecs)}</td>
         <td>{s.usage.messages > 0 ? formatTokens(totalTokens(s.usage)) : "—"}</td>
         <td>{s.usage.messages > 0 ? formatCost(s.usage.costUsd) : "—"}</td>
+        {showGit && <td title={cell.title}>{cell.text}</td>}
         <td>{status(s)}</td>
       </tr>
       {open && (
         <tr className="tools-row">
-          <td colSpan={8}>
+          <td colSpan={showGit ? 9 : 8}>
             <SessionTools id={s.id} />
           </td>
         </tr>

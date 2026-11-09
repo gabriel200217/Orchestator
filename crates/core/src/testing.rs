@@ -658,3 +658,154 @@ impl ToolCallRepo for InMemoryToolCallRepo {
         Ok(())
     }
 }
+
+use std::path::{Path, PathBuf};
+
+use crate::domain::{Commit, FileChange, LineDelta, PendingSnapshot};
+use crate::ports::{GIT_UNAVAILABLE, SessionPendingRepo, VcsProvider};
+
+pub fn commit(hash: &str, email: &str, ts: DateTime<Utc>, files: &[(&str, u64, u64)]) -> Commit {
+    Commit {
+        hash: hash.into(),
+        author_name: email.split('@').next().unwrap_or(email).into(),
+        author_email: email.into(),
+        ts,
+        files: files
+            .iter()
+            .map(|(p, a, r)| FileChange {
+                path: p.to_string(),
+                added: *a,
+                removed: *r,
+            })
+            .collect(),
+    }
+}
+
+/// VCS controlado por el test. `pending` devuelve las fotos encoladas en orden
+/// (vacía si no quedan). Cuenta las llamadas a `pending`.
+#[derive(Default)]
+pub struct FakeVcs {
+    repos: Mutex<HashSet<PathBuf>>,
+    commits: Mutex<Vec<Commit>>,
+    snapshots: Mutex<VecDeque<PendingSnapshot>>,
+    pending_calls: AtomicUsize,
+    unavailable: AtomicBool,
+    fail_commits: AtomicBool,
+    fail_pending: AtomicBool,
+}
+
+impl FakeVcs {
+    pub fn add_repo(&self, path: &Path) {
+        self.repos.lock().unwrap().insert(path.to_path_buf());
+    }
+    pub fn push_commit(&self, c: Commit) {
+        self.commits.lock().unwrap().push(c);
+    }
+    pub fn push_pending(&self, s: PendingSnapshot) {
+        self.snapshots.lock().unwrap().push_back(s);
+    }
+    pub fn set_unavailable(&self) {
+        self.unavailable.store(true, Ordering::SeqCst);
+    }
+    pub fn fail_commits(&self) {
+        self.fail_commits.store(true, Ordering::SeqCst);
+    }
+    pub fn fail_pending(&self) {
+        self.fail_pending.store(true, Ordering::SeqCst);
+    }
+    pub fn pending_calls(&self) -> usize {
+        self.pending_calls.load(Ordering::SeqCst)
+    }
+}
+
+impl VcsProvider for FakeVcs {
+    fn is_repo(&self, path: &Path) -> CoreResult<bool> {
+        if self.unavailable.load(Ordering::SeqCst) {
+            return Err(CoreError::Vcs(GIT_UNAVAILABLE.into()));
+        }
+        Ok(self.repos.lock().unwrap().contains(path))
+    }
+    fn commits(
+        &self,
+        _path: &Path,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> CoreResult<Vec<Commit>> {
+        if self.fail_commits.load(Ordering::SeqCst) {
+            return Err(CoreError::Vcs("log roto".into()));
+        }
+        Ok(self
+            .commits
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.ts >= from && c.ts < to)
+            .cloned()
+            .collect())
+    }
+    fn pending(&self, _path: &Path) -> CoreResult<PendingSnapshot> {
+        self.pending_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_pending.swap(false, Ordering::SeqCst) {
+            return Err(CoreError::Vcs("diff roto".into()));
+        }
+        Ok(self
+            .snapshots
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_default())
+    }
+}
+
+#[derive(Default)]
+pub struct InMemorySessionPendingRepo {
+    rows: Mutex<HashMap<SessionId, LineDelta>>,
+}
+
+impl InMemorySessionPendingRepo {
+    pub fn get(&self, id: &SessionId) -> Option<LineDelta> {
+        self.rows.lock().unwrap().get(id).copied()
+    }
+}
+
+impl SessionPendingRepo for InMemorySessionPendingRepo {
+    fn save(&self, id: &SessionId, delta: &LineDelta) -> CoreResult<()> {
+        self.rows.lock().unwrap().insert(*id, *delta);
+        Ok(())
+    }
+    fn get_many(&self, ids: &[SessionId]) -> CoreResult<HashMap<SessionId, LineDelta>> {
+        let rows = self.rows.lock().unwrap();
+        Ok(ids
+            .iter()
+            .filter_map(|id| rows.get(id).map(|d| (*id, *d)))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod git_fake_tests {
+    use super::*;
+    use crate::ports::VcsProvider;
+    use chrono::TimeZone;
+
+    #[test]
+    fn fake_vcs_filters_commits_by_half_open_range_and_pops_snapshots() {
+        let vcs = FakeVcs::default();
+        let dir = std::env::temp_dir();
+        vcs.add_repo(&dir);
+        let t0 = Utc.with_ymd_and_hms(2026, 11, 9, 12, 0, 0).unwrap();
+        vcs.push_commit(commit("1", "a@x", t0, &[("a.rs", 1, 0)]));
+        vcs.push_commit(commit("2", "a@x", t0 + Duration::seconds(60), &[]));
+        assert!(vcs.is_repo(&dir).unwrap());
+        let got = vcs.commits(&dir, t0, t0 + Duration::seconds(60)).unwrap();
+        assert_eq!(got.len(), 1);
+        vcs.push_pending([("a.rs".to_string(), (1, 0))].into());
+        assert_eq!(vcs.pending(&dir).unwrap().len(), 1);
+        assert!(vcs.pending(&dir).unwrap().is_empty());
+        vcs.set_unavailable();
+        assert_eq!(
+            vcs.is_repo(&dir),
+            Err(CoreError::Vcs(GIT_UNAVAILABLE.into()))
+        );
+    }
+}

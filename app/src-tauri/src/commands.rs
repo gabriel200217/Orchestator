@@ -3,8 +3,8 @@ use std::sync::Arc;
 use chrono::Local;
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
-    Dashboard, NewProject, Project, ProjectId, Session, SessionId, TimeTotals, ToolStats,
-    UsageTotals,
+    Dashboard, GitReport, NewProject, Project, ProjectId, Session, SessionGit, SessionId,
+    TimeTotals, ToolStats, UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
 use serde::Serialize;
@@ -14,6 +14,9 @@ use tauri::ipc::Channel;
 use crate::state::AppState;
 use crate::term_sink::{ChannelSink, TermEvent};
 use orchestator_core::domain::periods::{start_of_day, start_of_week};
+
+/// Sesiones que muestra el historial de un proyecto (y su columna Git).
+const HISTORY_LIMIT: usize = 20;
 
 pub fn err(e: CoreError) -> String {
     e.to_string()
@@ -162,7 +165,10 @@ pub fn project_sessions(
     state: State<'_, AppState>,
     project_id: ProjectId,
 ) -> Result<Vec<SessionRow>, String> {
-    let sessions = state.sessions.history(&project_id, 20).map_err(err)?;
+    let sessions = state
+        .sessions
+        .history(&project_id, HISTORY_LIMIT)
+        .map_err(err)?;
     sessions
         .into_iter()
         .map(|session| {
@@ -211,5 +217,29 @@ pub fn tool_stats(
     state
         .tools
         .stats(&Local::now(), days, project_id.as_ref())
+        .map_err(err)
+}
+
+/// Las mismas sesiones que `project_sessions`. Ejecuta git: fuera del hilo principal.
+#[tauri::command(async)]
+pub fn session_git(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<Vec<SessionGit>, String> {
+    state
+        .git
+        .session_git(&project_id, HISTORY_LIMIT)
+        .map_err(err)
+}
+
+#[tauri::command(async)]
+pub fn git_stats(
+    state: State<'_, AppState>,
+    days: u32,
+    project_id: Option<ProjectId>,
+) -> Result<GitReport, String> {
+    state
+        .git
+        .git_stats(&Local::now(), days, project_id.as_ref())
         .map_err(err)
 }

@@ -2396,6 +2396,7 @@ dependencies = [
  "orchestator-agent-claude-code",
  "orchestator-agent-generic",
  "orchestator-core",
+ "orchestator-git",
  "orchestator-pty",
  "orchestator-sqlite",
  "serde",
@@ -2415,6 +2416,15 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "orchestator-git"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "orchestator-core",
+ "tempfile",
 ]
 
 [[package]]

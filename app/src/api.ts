@@ -3,10 +3,12 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AgentInfo,
   Dashboard,
+  GitReport,
   NewProject,
   Project,
   ProjectDto,
   Session,
+  SessionGit,
   SessionRow,
   TermEvent,
   TimeSummary,
@@ -42,6 +44,8 @@ export const api = {
   dashboard: (days: number) => invoke<Dashboard>("dashboard", { days }),
   sessionTools: (id: string) => invoke<ToolStats[]>("session_tools", { id }),
   toolStats: (days: number, projectId: string | null) => invoke<ToolStats[]>("tool_stats", { days, projectId }),
+  sessionGit: (projectId: string) => invoke<SessionGit[]>("session_git", { projectId }),
+  gitStats: (days: number, projectId: string | null) => invoke<GitReport>("git_stats", { days, projectId }),
 };
 
 export function onUsage(handler: (e: UsageEvent) => void): Promise<UnlistenFn> {

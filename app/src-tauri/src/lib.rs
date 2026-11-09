@@ -62,6 +62,15 @@ pub fn run() {
                     Ok(n) => eprintln!("herramientas: rellenadas {n} sesiones del histórico"),
                     Err(e) => eprintln!("relleno de herramientas falló: {e}"),
                 })?;
+            // Fotos de cambios sin commit al empezar y al cerrar cada sesión.
+            let git = app.state::<AppState>().git.clone();
+            std::thread::Builder::new()
+                .name("git-worker".into())
+                .spawn(move || {
+                    loop {
+                        git.run_next(Duration::from_secs(60));
+                    }
+                })?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -82,6 +91,8 @@ pub fn run() {
             commands::dashboard,
             commands::session_tools,
             commands::tool_stats,
+            commands::session_git,
+            commands::git_stats,
         ])
         .build(tauri::generate_context!())
         .expect("error al construir Orchestator")
@@ -90,6 +101,8 @@ pub fn run() {
                 && let Some(state) = app.try_state::<AppState>()
             {
                 state.sessions.close_all();
+                // Procesa en el acto los cierres que acaban de encolarse.
+                state.git.drain();
             }
         });
 }

@@ -104,3 +104,39 @@ export interface ToolStats {
   totalMs: number;
   avgMs: number;
 }
+export interface LineDelta {
+  files: number;
+  added: number;
+  removed: number;
+}
+export interface GitTotals {
+  commits: number;
+  files: number;
+  added: number;
+  removed: number;
+}
+export interface GitStats extends GitTotals {
+  authorName: string;
+  authorEmail: string;
+}
+export interface SessionGit {
+  sessionId: string;
+  hasRepo: boolean;
+  commits: GitStats[];
+  pending: LineDelta | null;
+}
+export interface ProjectGit extends GitTotals {
+  projectId: string;
+  name: string;
+}
+export interface ProjectGitError {
+  projectId: string;
+  name: string;
+  message: string;
+}
+export interface GitReport {
+  byProject: ProjectGit[];
+  byAuthor: GitStats[];
+  withoutRepo: number;
+  errors: ProjectGitError[];
+}

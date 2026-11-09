@@ -12,6 +12,8 @@ pub enum CoreError {
     Terminal(String),
     #[error("agente: {0}")]
     Agent(String),
+    #[error("git: {0}")]
+    Vcs(String),
 }
 
 pub type CoreResult<T> = Result<T, CoreError>;
