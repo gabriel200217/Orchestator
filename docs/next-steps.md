@@ -10,10 +10,16 @@ Estado al 2026-11-09:
   se guardan las herramientas usadas (nunca su `input`), con tabla ▸ en el historial y sección
   "Herramientas" en el dashboard. Spec y plan en `docs/superpowers/specs|plans/2026-11-09-orchestator-plan4-tool-calls*`.
   En `origin/master` (`3cd9816`).
+- Plan 5 (actividad de git): mergeado en `master` el 2026-11-09, sin push. Crate `adapter-git`
+  (CLI de git), `GitService` con fotos de cambios sin commit al inicio y al cierre de cada sesión
+  (tabla `session_pending`, migración 006), columna Git en el historial, bloque Git del proyecto
+  y sección Git del dashboard, con desglose por autor. Spec y plan en
+  `docs/superpowers/specs|plans/2026-11-09-orchestator-plan5-git-activity*`. Verificado a mano.
 
 ## 0. Retomar aquí
 
-1. Empezar el plan 5: actividad de git por proyecto (sección 2).
+1. Hacer push de `master` cuando el usuario lo pida.
+2. Empezar el plan 6: tareas e hitos (sección 2).
 
 ### Errores corregidos durante el plan 4
 - E1: "Continuar conversación" fallaba con "not found" tras una sesión continuada y cerrada sin
@@ -45,15 +51,22 @@ Verificado el 2026-11-09 (plan 4): sección "Herramientas" del dashboard con his
 nuevas en vivo, filtros por proyecto y 7/30/90 días, orden por Errores y Tiempo total, "Ver todas",
 `Skill · nombre`, fila ▸ por sesión en el historial y consola sin errores ni violaciones de CSP.
 
+Pruebas del plan 5 (verificadas el 2026-11-09 en `BE Backend`):
+10. Shell → cambiar un archivo y hacer commit → cambiar otro sin commit → cerrar con ✕: la fila
+    muestra `1 commit · +N −M · sin commit +X −Y` y el `title`, el autor.
+11. El bloque "Git" del proyecto muestra tarjetas y tabla por autor; 7/30/90 días cambian los datos.
+12. La sección "Git" del dashboard lista los proyectos con repo, la tabla por autor y
+    "N proyecto(s) sin git"; el filtro por proyecto y el clic en el nombre funcionan.
+13. En un proyecto sin git no aparece la columna Git y el bloque lo dice.
+
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
-## 2. Siguiente plan (recomendado): actividad de git por proyecto
+## 2. Siguiente plan (recomendado): tareas e hitos
 
-- Commits y líneas +/- durante cada sesión (`VcsProvider` del spec original).
+- CRUD de tareas e hitos por proyecto y porcentaje de avance (spec original, flujo 5).
 
 ## 3. Planes posteriores
 
-- **Tareas e hitos:** CRUD por proyecto y porcentaje de avance.
 - **Más agentes con telemetría:** Codex, Gemini… cada uno es un crate que implementa `AgentAdapter::telemetry()`.
 - **Software factory:** plugins (WASM) suscritos al `EventBus` y orquestación de varios agentes.
 
@@ -64,6 +77,9 @@ Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo p
 - El bundle del frontend pesa unos 610 kB por xterm; se podría dividir en trozos (code-splitting).
 - Una sesión abierta y cerrada en menos de 1 s sin código de salida cuenta como arranque fallido y no aparece en el historial.
 - Un `tool_result` cuyo `tool_use` está en otro transcript (sesión continuada) se ignora.
+- Git: un mismo autor con dos emails aparece dos veces (no se aplica `.mailmap`).
+- Git: los archivos sin seguimiento no cuentan en "sin commit" hasta que se commitean.
+- Git: si la app se cae a mitad de sesión, esa sesión queda con "sin commit ?".
 - En release no hay DevTools: si algún día se necesita depurar la CSP allí, activar la feature `devtools` de Tauri en un build de prueba.
 
 ## 5. Cómo retomar con Claude
