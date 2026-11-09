@@ -1,5 +1,5 @@
 //! Fakes en memoria para tests (de este crate y de otros, vía feature "testing").
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -82,6 +82,8 @@ pub struct StaticAgent {
     pub program: String,
     resumable: bool,
     telemetry: Option<FakeTelemetry>,
+    /// Sesiones sin conversación guardada (como un transcript que nunca se creó).
+    empty: Arc<Mutex<HashSet<SessionId>>>,
 }
 
 impl StaticAgent {
@@ -91,7 +93,14 @@ impl StaticAgent {
             program: program.into(),
             resumable: false,
             telemetry: None,
+            empty: Arc::default(),
         }
+    }
+
+    /// Las sesiones de `empty` no tendrán conversación guardada.
+    pub fn with_empty_sessions(mut self, empty: Arc<Mutex<HashSet<SessionId>>>) -> Self {
+        self.empty = empty;
+        self
     }
 
     pub fn resumable(mut self) -> Self {
@@ -126,6 +135,9 @@ impl AgentAdapter for StaticAgent {
     }
     fn supports_resume(&self) -> bool {
         self.resumable
+    }
+    fn has_conversation(&self, _project: &Project, session_id: SessionId) -> bool {
+        !self.empty.lock().unwrap().contains(&session_id)
     }
     fn telemetry(&self, _ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {
         self.telemetry.as_ref().map(FakeTelemetry::source)
@@ -275,6 +287,9 @@ impl SessionRepo for InMemorySessionRepo {
     fn insert(&self, s: &Session) -> CoreResult<()> {
         self.sessions.lock().unwrap().insert(s.id, s.clone());
         Ok(())
+    }
+    fn find(&self, id: &SessionId) -> CoreResult<Option<Session>> {
+        Ok(self.get(id))
     }
     fn update(&self, s: &Session) -> CoreResult<()> {
         let mut map = self.sessions.lock().unwrap();
@@ -516,8 +531,6 @@ impl ActivityRepo for FakeActivityRepo {
             .collect())
     }
 }
-
-use std::collections::HashSet;
 
 use crate::domain::{ToolCall, ToolEvent};
 use crate::ports::ToolCallRepo;

@@ -34,21 +34,15 @@ Estado al 2026-11-09:
 
 ### Errores encontrados al probar (sin arreglar)
 
-**E1 — "Continuar conversación" falla con "not found" tras una sesión vacía (causa confirmada).**
-- Pasos: continuar una conversación y cerrar enseguida (Ctrl+C o `/exit`) sin mandar ningún
-  mensaje; luego pulsar otra vez "Continuar conversación".
-- Qué pasa: `claude` sale con código 1 ("not found") en ~1 s, y cada nuevo intento también falla.
-- Causa: Orchestator lanza `claude --resume <anterior> --fork-session --session-id <nueva>`.
-  Claude Code solo crea el transcript de la sesión nueva cuando se manda el primer mensaje.
-  La sesión vacía queda sin transcript y el siguiente "Continuar" apunta a ella.
-- Evidencia (BD de desarrollo, `E:\AndroidVisual`): `1a9e22c1` (169 s, con transcript) →
-  `1e55ad3d` (14 s, sin transcript) → `8c8e9228` (1 s, código 1) → `229b3926` (1 s, código 1).
-  Lo mismo con `bbc4628f` (8 s, sin transcript) → `f604f42f` (código 1).
-- Arreglo propuesto (pendiente de aprobar): `AgentAdapter` sabe si una sesión tiene conversación
-  guardada (Claude Code: existe su transcript). Al continuar, se recorre `resumed_from` hacia atrás
-  hasta la primera sesión con conversación; si ninguna la tiene, error claro
-  ("No hay conversación guardada que continuar") en vez de lanzar `claude`. Con test de núcleo
-  que reproduzca la cadena rota.
+**E1 — "Continuar conversación" fallaba con "not found" tras una sesión vacía: ARREGLADO (falta probar a mano).**
+- Causa: Claude Code solo crea el transcript de la sesión nueva con el primer mensaje; una sesión
+  continuada y cerrada sin mensajes quedaba sin transcript y el siguiente `--resume` apuntaba a ella.
+- Arreglo: `AgentAdapter::has_conversation` (Claude Code: existe `<id>.jsonl`) y
+  `SessionRepo::find`. Al continuar, `SessionService` recorre `resumed_from` hacia atrás hasta la
+  primera sesión con conversación (esa queda como `resumed_from` de la nueva); si ninguna la tiene,
+  error "No hay conversación guardada que continuar" sin lanzar `claude`.
+- Probar a mano: continuar → cerrar sin escribir → continuar otra vez: `claude` recuerda la
+  conversación original.
 
 **E2 — Pedir a Claude que escriba un `.md` no registra costo (causa sin confirmar).**
 - Lo visto: las sesiones `cd0aaf3f` (180 s, cerrada con ✕) y `bbc4628f` (8 s) arrancaron `claude`

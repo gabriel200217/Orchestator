@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use orchestator_core::domain::Project;
+use orchestator_core::domain::{Project, SessionId};
 use orchestator_core::ports::{
     AgentAdapter, CommandSpec, LaunchCtx, TelemetryCtx, TelemetrySource,
 };
@@ -75,6 +75,15 @@ impl AgentAdapter for ClaudeCodeAgent {
         true
     }
 
+    /// Claude Code crea el transcript con el primer mensaje: sin él no hay nada
+    /// que `--resume` pueda encontrar ("not found").
+    fn has_conversation(&self, project: &Project, session_id: SessionId) -> bool {
+        self.projects_root
+            .join(crate::encode_project_dir(&project.path))
+            .join(format!("{session_id}.jsonl"))
+            .is_file()
+    }
+
     fn has_telemetry(&self) -> bool {
         true
     }
@@ -92,7 +101,7 @@ impl AgentAdapter for ClaudeCodeAgent {
 mod tests {
     use super::*;
     use chrono::Utc;
-    use orchestator_core::domain::{NewProject, SessionId};
+    use orchestator_core::domain::NewProject;
     use std::path::Path;
 
     fn project_at(path: PathBuf) -> Project {
@@ -182,6 +191,23 @@ mod tests {
             agent(dir.path()).command(&project_at(missing), &ctx),
             Err(CoreError::Validation(_))
         ));
+    }
+
+    #[test]
+    fn a_conversation_exists_only_once_its_transcript_does() {
+        let root = tempfile::tempdir().unwrap();
+        let project = project_at(PathBuf::from(r"E:\Orchestator"));
+        let id = SessionId::new();
+        let a = ClaudeCodeAgent::new(root.path().to_path_buf());
+        assert!(!a.has_conversation(&project, id));
+        let file = root
+            .path()
+            .join(crate::encode_project_dir(&project.path))
+            .join(format!("{id}.jsonl"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "").unwrap();
+        assert!(a.has_conversation(&project, id));
+        assert!(!a.has_conversation(&project, SessionId::new()));
     }
 
     #[test]

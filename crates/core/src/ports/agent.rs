@@ -45,6 +45,11 @@ pub trait AgentAdapter: Send + Sync {
     fn supports_resume(&self) -> bool {
         false
     }
+    /// Si la sesión `session_id` dejó una conversación que se pueda continuar
+    /// (Claude Code solo la guarda cuando se manda el primer mensaje).
+    fn has_conversation(&self, _project: &Project, _session_id: SessionId) -> bool {
+        true
+    }
     /// Fuente de telemetría de la sesión, si el agente la ofrece.
     fn telemetry(&self, _ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {
         None

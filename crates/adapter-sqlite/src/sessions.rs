@@ -86,6 +86,17 @@ impl SessionRepo for SqliteSessionRepo {
         Ok(())
     }
 
+    fn find(&self, id: &SessionId) -> CoreResult<Option<Session>> {
+        let conn = self.db.conn();
+        let mut stmt = conn
+            .prepare(&format!("SELECT {COLS} FROM sessions WHERE id = ?1"))
+            .map_err(storage)?;
+        let mut rows = stmt
+            .query_map([id.to_string()], row_to_session)
+            .map_err(storage)?;
+        rows.next().transpose().map_err(storage)
+    }
+
     fn replace_segments(&self, id: &SessionId, segments: &[ActivitySegment]) -> CoreResult<()> {
         let mut conn = self.db.conn();
         let tx = conn.transaction().map_err(storage)?;

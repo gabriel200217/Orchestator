@@ -19,6 +19,7 @@ pub trait SessionRepo: Send + Sync {
     fn insert(&self, session: &Session) -> CoreResult<()>;
     /// Actualiza ended_at, total_secs, active_secs y exit_code. NotFound si no existe.
     fn update(&self, session: &Session) -> CoreResult<()>;
+    fn find(&self, id: &SessionId) -> CoreResult<Option<Session>>;
     fn replace_segments(&self, id: &SessionId, segments: &[ActivitySegment]) -> CoreResult<()>;
     fn segments(&self, id: &SessionId) -> CoreResult<Vec<ActivitySegment>>;
     /// Más recientes primero.
