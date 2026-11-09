@@ -6,55 +6,23 @@ Estado al 2026-11-09:
 - Plan 3 (dashboard global): en `master` y `origin/master` (`7d4d827`). Dashboard como pantalla
   de inicio, totales partidos en la medianoche local, arranques fallidos fuera del conteo, CSP,
   sidebar accesible y divisor arrastrable de terminales. Verificado en desarrollo y en release.
-- **Plan 4 (llamadas a herramientas): implementado en la rama `plan4-tool-calls`, SIN mergear.**
-  Spec: `docs/superpowers/specs/2026-11-09-orchestator-plan4-tool-calls-design.md`.
-  Plan: `docs/superpowers/plans/2026-11-09-orchestator-plan4-tool-calls.md`.
-  El spec y el plan están commiteados en `master` local, sin push.
+- Plan 4 (llamadas a herramientas): mergeado en `master` el 2026-11-09. Por sesión de Claude Code
+  se guardan las herramientas usadas (nunca su `input`), con tabla ▸ en el historial y sección
+  "Herramientas" en el dashboard. Spec y plan en `docs/superpowers/specs|plans/2026-11-09-orchestator-plan4-tool-calls*`.
+  `master` local va por delante de `origin/master`: falta hacer push.
 
-## 0. Retomar aquí: plan 4 en curso
+## 0. Retomar aquí
 
-### Siguiente sesión: por dónde seguir
-1. Task 9: verificación manual y merge de `plan4-tool-calls` a `master` (E1 y E2 ya cerrados;
-   suite completa en verde el 2026-11-09).
+1. Probar a mano el punto 10 de la sección 1 (fila ▸ por sesión), que no quedó claro al verificar.
+2. Hacer push de `master` cuando el usuario lo pida.
+3. Empezar el plan 5: actividad de git por proyecto (sección 2).
 
-### Hecho (tasks 1–8 del plan, todas con tests en verde: 158 Rust, 50 vitest)
-1. Dominio: `ToolEvent`, `ToolCall`, `ToolStats`, `classify_tool`, `aggregate_tools`, `day_range`.
-2. `TelemetrySource::poll` devuelve `TelemetryBatch { usage, tools }`; `ToolCallRepo`;
-   evento `ToolsRecorded`; `AgentInfo.hasTelemetry`.
-3. SQLite: migración 005 (`tool_calls`, `sessions.tools_scanned`) y `SqliteToolCallRepo`.
-4. `TelemetryService` guarda herramientas, publica `ToolsRecorded` y marca la sesión al finalizar.
-5. El adaptador de Claude Code extrae `tool_use`/`tool_result` (sin guardar nunca el `input`).
-6. `ToolService`: relleno del histórico en un hilo al arrancar; comandos `session_tools` y `tool_stats`.
-7–8. UI: tabla `ToolTable`, fila ▸ por sesión en el historial y sección "Herramientas" en el dashboard.
-
-### Comprobado a mano
-- Una sesión nueva de Claude Code que lee un `.md` registra uso, costo y 2 herramientas (Glob, Read).
-- El relleno del histórico corre al arrancar. Las 9 sesiones antiguas de Claude Code no tenían
-  transcript con su id (son del plan 1, antes de `--session-id`), así que se marcaron sin datos: es correcto.
-
-### Pendiente del plan 4
-- Task 9: terminar la verificación manual (filtros, orden, "Ver todas", `Skill · nombre`,
-  consola sin errores), actualizar este archivo y mergear `plan4-tool-calls` a `master`.
-
-### Errores encontrados al probar
-
-**E1 — "Continuar conversación" fallaba con "not found" tras una sesión vacía: ARREGLADO y probado a mano (`3ccd473`).**
-- Causa: Claude Code solo crea el transcript de la sesión nueva con el primer mensaje; una sesión
-  continuada y cerrada sin mensajes quedaba sin transcript y el siguiente `--resume` apuntaba a ella.
-- Arreglo: `AgentAdapter::has_conversation` (Claude Code: existe `<id>.jsonl`) y
-  `SessionRepo::find`. Al continuar, `SessionService` recorre `resumed_from` hacia atrás hasta la
-  primera sesión con conversación (esa queda como `resumed_from` de la nueva); si ninguna la tiene,
-  error "No hay conversación guardada que continuar" sin lanzar `claude`.
-- Comprobado a mano el 2026-11-09: continuar → cerrar sin escribir → continuar otra vez:
-  `claude` recuerda la conversación original.
-
-**E2 — Pedir a Claude que escriba un `.md` no registraba costo: CERRADO, no era un fallo de Orchestator.**
-- En las sesiones originales (`cd0aaf3f`, `bbc4628f`) Claude Code nunca recibió un mensaje: no
-  tienen transcript ni prompt en `~/.claude/history.jsonl`.
-- Reproducido el 2026-11-09 en `E:\CORE\rcore-be` (sesión `3ae2a787`, "crea un archivo NOTAS.md…"):
-  se guardaron 5 mensajes con costo (~$0.28) y 4 herramientas (3 Bash, 1 Write). Las 3 sesiones
-  continuadas y cerradas sin escribir que vinieron después tienen `resumed_from = 3ae2a787`, así que
-  el arreglo de E1 también se confirma con datos reales.
+### Errores corregidos durante el plan 4
+- E1: "Continuar conversación" fallaba con "not found" tras una sesión continuada y cerrada sin
+  mensajes (Claude Code no crea transcript hasta el primer mensaje). Ahora `SessionService` recorre
+  `resumed_from` hacia atrás hasta la primera sesión con conversación (`3ccd473`). Probado a mano.
+- E2: "pedir a Claude que escriba un `.md` no registra costo" no era un fallo de Orchestator; en esas
+  sesiones Claude Code nunca recibió un mensaje. Reproducido bien en la sesión `3ae2a787`.
 
 ### Nota de entorno
 - `pnpm -C app tauri dev` puede fallar con "Port 1420 is already in use" si queda un Vite vivo de
@@ -75,10 +43,17 @@ Estado al 2026-11-09:
 8. Escribe `echo ñandú 🦀` en una Shell: se ve bien.
 9. Deja una sesión abierta cruzando la medianoche: al día siguiente el dashboard reparte
    su tiempo entre los dos días.
+10. (Plan 4) Abre un proyecto y mira la tabla de historial de sesiones: cada sesión de Claude Code
+    tiene un ▸ a la izquierda; al pulsarlo se despliega debajo la tabla de herramientas de esa
+    sesión. Las sesiones de Shell no tienen ▸.
+
+Verificado el 2026-11-09 (plan 4): sección "Herramientas" del dashboard con histórico, llamadas
+nuevas en vivo, filtros por proyecto y 7/30/90 días, orden por Errores y Tiempo total, "Ver todas",
+`Skill · nombre` y consola sin errores ni violaciones de CSP.
 
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
-## 2. Siguiente plan (recomendado, tras cerrar el plan 4): actividad de git por proyecto
+## 2. Siguiente plan (recomendado): actividad de git por proyecto
 
 - Commits y líneas +/- durante cada sesión (`VcsProvider` del spec original).
 
@@ -94,10 +69,11 @@ Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo p
 - Si un cierre coincide con un guardado, el tiempo activo puede contar unos ms de más (sin impacto práctico).
 - El bundle del frontend pesa unos 610 kB por xterm; se podría dividir en trozos (code-splitting).
 - Una sesión abierta y cerrada en menos de 1 s sin código de salida cuenta como arranque fallido y no aparece en el historial.
+- Un `tool_result` cuyo `tool_use` está en otro transcript (sesión continuada) se ignora.
 - En release no hay DevTools: si algún día se necesita depurar la CSP allí, activar la feature `devtools` de Tauri en un build de prueba.
 
 ## 5. Cómo retomar con Claude
 
 Abre Claude Code en `E:\Orchestator` y pide, por ejemplo:
-"Lee docs/next-steps.md y continúa con el plan 4: E2 y luego la Task 9".
+"Lee docs/next-steps.md y continúa por la sección 0".
 Los specs y planes anteriores están en `docs/superpowers/specs/` y `docs/superpowers/plans/`.
