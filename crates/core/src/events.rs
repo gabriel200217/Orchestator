@@ -18,6 +18,11 @@ pub enum DomainEvent {
         session_id: SessionId,
         project_id: ProjectId,
     },
+    /// Se guardó el delta sin commit de una sesión cerrada.
+    GitRecorded {
+        session_id: SessionId,
+        project_id: ProjectId,
+    },
 }
 
 type Subscriber = Box<dyn Fn(&DomainEvent) + Send + Sync>;
