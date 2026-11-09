@@ -30,11 +30,18 @@ pub fn usage_event(event: &DomainEvent) -> Option<UsageEvent> {
             session_id: *session_id,
             project_id: *project_id,
         }),
+        DomainEvent::GitRecorded {
+            session_id,
+            project_id,
+        } => Some(UsageEvent {
+            session_id: *session_id,
+            project_id: *project_id,
+        }),
         _ => None,
     }
 }
 
-/// Reenvía `UsageRecorded` y `ToolsRecorded` como `usage://recorded` a la UI.
+/// Reenvía `UsageRecorded`, `ToolsRecorded` y `GitRecorded` como `usage://recorded` a la UI.
 pub fn forward(bus: &EventBus, app: AppHandle) {
     bus.subscribe(move |event| {
         if let Some(payload) = usage_event(event)
@@ -70,5 +77,16 @@ mod tests {
             project_id: pid,
         };
         assert_eq!(usage_event(&tools).unwrap().session_id, sid);
+    }
+
+    #[test]
+    fn git_recorded_is_forwarded() {
+        let (sid, pid) = (SessionId::new(), ProjectId::new());
+        let got = usage_event(&DomainEvent::GitRecorded {
+            session_id: sid,
+            project_id: pid,
+        })
+        .unwrap();
+        assert_eq!((got.session_id, got.project_id), (sid, pid));
     }
 }
