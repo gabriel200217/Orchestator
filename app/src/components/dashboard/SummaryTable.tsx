@@ -1,5 +1,6 @@
 import { formatCost, formatDuration } from "../../format";
 import type { Dashboard, PeriodTotals } from "../../types";
+import { ProgressBar } from "../tasks/ProgressBar";
 
 function Cell({ t }: { t: PeriodTotals }) {
   return (
@@ -25,6 +26,7 @@ export function SummaryTable({ dashboard, colors, onSelect }: Props) {
           <th>Semana</th>
           <th>Mes</th>
           <th>Sesiones (mes)</th>
+          <th>Avance</th>
         </tr>
       </thead>
       <tbody>
@@ -53,6 +55,7 @@ export function SummaryTable({ dashboard, colors, onSelect }: Props) {
               <Cell t={p.week} />
               <Cell t={p.month} />
               <td>{p.month.sessions}</td>
+              <td>{p.progress.counted === 0 ? <span className="muted">—</span> : <ProgressBar progress={p.progress} />}</td>
             </tr>
           );
         })}
@@ -64,6 +67,7 @@ export function SummaryTable({ dashboard, colors, onSelect }: Props) {
           <Cell t={dashboard.week} />
           <Cell t={dashboard.month} />
           <td>{dashboard.month.sessions}</td>
+          <td />
         </tr>
       </tfoot>
     </table>
