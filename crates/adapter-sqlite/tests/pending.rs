@@ -27,8 +27,8 @@ fn setup() -> (SqliteSessionPendingRepo, Session) {
 }
 
 #[test]
-fn migration_006_is_the_latest() {
-    assert_eq!(latest_version(), 6);
+fn migration_007_is_the_latest() {
+    assert_eq!(latest_version(), 7);
 }
 
 #[test]

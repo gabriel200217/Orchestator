@@ -12,6 +12,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/004_dashboard_indexes.sql"),
     include_str!("../migrations/005_tool_calls.sql"),
     include_str!("../migrations/006_session_pending.sql"),
+    include_str!("../migrations/007_tasks.sql"),
 ];
 
 pub struct Db {
