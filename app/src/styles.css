@@ -118,6 +118,7 @@ button.link { border: none; background: transparent; padding: 0; color: var(--ac
 .task-row { padding: 4px 0; border-bottom: 1px solid var(--border); }
 .task-row.closed .task-title { color: var(--muted); text-decoration: line-through; }
 .chip { font-size: 12px; }
+.chip.live { color: var(--accent); white-space: nowrap; }
 .task-editor { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 8px 12px; }
 .task-editor textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
 .task-editor .deps ul { margin: 4px 0; padding-left: 18px; }

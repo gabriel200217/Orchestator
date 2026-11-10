@@ -2,15 +2,17 @@ import { useState } from "react";
 import type { AgentInfo, ProjectDto } from "../types";
 import { ProjectForm } from "./ProjectForm";
 import { ProjectTimeBadge } from "./ProjectTimeBadge";
+import { liveTitle } from "../terminals";
 
 interface Props {
   projects: ProjectDto[];
   agents: AgentInfo[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  liveCounts: Record<string, number>;
 }
 
-export function ProjectSidebar({ projects, agents, selectedId, onSelect }: Props) {
+export function ProjectSidebar({ projects, agents, selectedId, onSelect, liveCounts }: Props) {
   const [adding, setAdding] = useState(false);
   return (
     <aside className="sidebar">
@@ -28,6 +30,9 @@ export function ProjectSidebar({ projects, agents, selectedId, onSelect }: Props
             <button className={`project-item${p.id === selectedId ? " selected" : ""}`} aria-current={p.id === selectedId ? "page" : undefined} onClick={() => onSelect(p.id)}>
               <span className="name">{p.name}</span>
               {!p.pathExists && <span className="warn" title="La ruta no existe">⚠</span>}
+              {(liveCounts[p.id] ?? 0) > 0 && (
+                <span className="chip live" title={liveTitle(liveCounts[p.id])}>● {liveCounts[p.id]}</span>
+              )}
               <ProjectTimeBadge projectId={p.id} />
             </button>
           </li>

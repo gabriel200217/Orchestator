@@ -6,15 +6,17 @@ import { ProjectForm } from "./ProjectForm";
 import { MetricsPanel } from "./MetricsPanel";
 import { TasksPanel } from "./tasks/TasksPanel";
 import { loadPref, savePref } from "../prefs";
+import { archivePrompt } from "../terminals";
 
 interface Props {
   project: ProjectDto;
   agents: AgentInfo[];
+  liveTerminals: number;
   onOpenAgent: (project: ProjectDto, agentId: string) => void;
-  onArchived: () => void;
+  onArchived: (projectId: string) => void;
 }
 
-export function ProjectView({ project, agents, onOpenAgent, onArchived }: Props) {
+export function ProjectView({ project, agents, liveTerminals, onOpenAgent, onArchived }: Props) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [agentId, setAgentId] = useState(project.defaultAgent);
@@ -29,7 +31,7 @@ export function ProjectView({ project, agents, onOpenAgent, onArchived }: Props)
     mutationFn: () => api.archiveProject(project.id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["projects"] });
-      onArchived();
+      onArchived(project.id);
     },
   });
 
@@ -58,7 +60,7 @@ export function ProjectView({ project, agents, onOpenAgent, onArchived }: Props)
             Abrir agente
           </button>
           <button onClick={() => setEditing(true)}>Editar</button>
-          <button onClick={() => archive.mutate()}>Archivar</button>
+          <button onClick={() => { if (confirm(archivePrompt(project.name, liveTerminals))) archive.mutate(); }}>Archivar</button>
         </div>
       </header>
       {archive.error && <p className="error">{String(archive.error)}</p>}

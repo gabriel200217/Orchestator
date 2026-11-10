@@ -7,7 +7,7 @@ import { clampSplit, defaultSplit } from "./layout";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { ProjectView } from "./components/ProjectView";
 import { TerminalTabs, type ReopenMode } from "./components/TerminalTabs";
-import { activeFor } from "./terminals";
+import { activeFor, liveCounts, withoutProject } from "./terminals";
 import type { TerminalTab } from "./components/TerminalPane";
 import type { ProjectDto, Session } from "./types";
 
@@ -82,6 +82,7 @@ function Shell() {
   const agentList = agents.data ?? [];
   const selected = list.find((p) => p.id === selectedId) ?? null;
   const activeKey = activeFor(tabs, activeByProject, selected?.id ?? null);
+  const live = liveCounts(tabs);
 
   const refreshMetrics = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["time"] });
@@ -141,6 +142,13 @@ function Shell() {
     refreshMetrics();
   };
 
+  // Las sesiones se cierran al desmontarse sus panes.
+  const onArchived = (projectId: string) => {
+    setTabs((t) => withoutProject(t, projectId));
+    setSelectedId(null);
+    refreshMetrics();
+  };
+
   const selectTab = (key: string) => {
     const tab = tabs.find((x) => x.key === key);
     if (tab) remember(tab.projectId, key);
@@ -172,7 +180,7 @@ function Shell() {
 
   return (
     <div className="layout">
-      <ProjectSidebar projects={list} agents={agentList} selectedId={selectedId} onSelect={setSelectedId} />
+      <ProjectSidebar projects={list} agents={agentList} selectedId={selectedId} onSelect={setSelectedId} liveCounts={live} />
       <main className="main" ref={mainRef}>
         <div
           className={`main-top${selected ? "" : " full"}`}
@@ -180,7 +188,7 @@ function Shell() {
         >
           {projects.error && <p className="error">{String(projects.error)}</p>}
           {selected ? (
-            <ProjectView key={selected.id} project={selected} agents={agentList} onOpenAgent={openAgent} onArchived={() => setSelectedId(null)} />
+            <ProjectView key={selected.id} project={selected} agents={agentList} onOpenAgent={openAgent} liveTerminals={live[selected.id] ?? 0} onArchived={onArchived} />
           ) : (
             <Dashboard onSelect={setSelectedId} />
           )}
