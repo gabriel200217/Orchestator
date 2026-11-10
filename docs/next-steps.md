@@ -1,6 +1,6 @@
 # Orchestator — Próximos pasos
 
-Estado al 2026-11-09:
+Estado al 2026-11-10:
 - Plan 1 (proyectos, terminales y tiempo) y plan 2 (telemetría de Claude Code, bus de eventos
   y robustez): en `master` y `origin/master`.
 - Plan 3 (dashboard global): en `master` y `origin/master` (`7d4d827`). Dashboard como pantalla
@@ -15,13 +15,19 @@ Estado al 2026-11-09:
   (tabla `session_pending`, migración 006), columna Git en el historial, bloque Git del proyecto
   y sección Git del dashboard, con desglose por autor. Spec y plan en
   `docs/superpowers/specs|plans/2026-11-09-orchestator-plan5-git-activity*`. Verificado a mano.
+- Plan 6 (tareas e hitos): terminado el 2026-11-10 en la rama `plan6-tasks`, pendiente de merge.
+  Hitos con fecha límite y "vencido", tareas con estados tipo `triage`, asignado (agente/humano),
+  dependencias sin ciclos (`task_deps`), regla de bloqueo, orden ↑/↓, avance
+  `done / (total − wontfix)` por hito y proyecto (migración 007), pestaña Tareas en la vista de
+  proyecto y columna Avance en el dashboard. Spec y plan en
+  `docs/superpowers/specs|plans/2026-11-10-orchestator-plan6-tasks*`. Verificado a mano.
 
 ## 0. Retomar aquí
 
-1. Hacer push de `master` cuando el usuario lo pida.
-2. Empezar el plan 6: tareas e hitos con estados y dependencias (sección 2), con
+1. Mergear `plan6-tasks` en `master` y hacer push cuando el usuario lo pida.
+2. Empezar el plan 7: terminales agrupadas por proyecto (sección 3), con
    `superpowers:brainstorming` → spec → plan.
-3. Orden decidido el 2026-11-10: plan 6 → 7 (terminales por proyecto) → 8 (pasos con
+3. Orden decidido el 2026-11-10: plan 6 (hecho) → 7 (terminales por proyecto) → 8 (pasos con
    mattpocock/skills) → 9 (kanban) → más agentes → Software factory (secciones 2–4).
 
 ### Errores corregidos durante el plan 4
@@ -62,9 +68,20 @@ Pruebas del plan 5 (verificadas el 2026-11-09 en `BE Backend`):
     "N proyecto(s) sin git"; el filtro por proyecto y el clic en el nombre funcionan.
 13. En un proyecto sin git no aparece la columna Git y el bloque lo dice.
 
+Pruebas del plan 6 (verificadas el 2026-11-10). Las tareas se crean dentro de un hito con el
+cuadro "Nueva tarea" de su recuadro, o se mueven después desde el editor de la tarea:
+14. Hito con fecha de ayer, tareas A y B, B depende de A: pasar B a "En curso" muestra
+    "validación: bloqueada por: A", el selector vuelve a su valor y B muestra 🔒.
+15. Pasar A a "Hecha": B pierde el 🔒 y el hito muestra "vencido".
+16. Pasar B a "Descartada": el avance es "1/1 · 100 %" y "vencido" desaparece.
+17. En el editor de A, B aparece como "(ciclo)", deshabilitada.
+18. Borrar el hito avisa "Sus 2 tareas pasarán a Sin hito" y las tareas pasan a "Sin hito".
+19. ↑/↓ reordenan. El botón "Ocultar terminadas" oculta A y B, y se recuerda al cambiar de proyecto.
+20. El dashboard muestra la columna Avance ("—" sin tareas) y la consola, sin errores ni violaciones de CSP.
+
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
-## 2. Siguiente plan (recomendado): plan 6, tareas e hitos con estados y dependencias
+## 2. Plan 6 (hecho): tareas e hitos con estados y dependencias
 
 Amplía el flujo 5 del spec original para que sirva de base al kanban (plan 9) sin migrar después.
 Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Blocked by" de `to-tickets`.
@@ -139,6 +156,7 @@ Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Bloc
 - Git: un mismo autor con dos emails aparece dos veces (no se aplica `.mailmap`).
 - Git: los archivos sin seguimiento no cuentan en "sin commit" hasta que se commitean.
 - Git: si la app se cae a mitad de sesión, esa sesión queda con "sin commit ?".
+- Tareas: con "Ocultar terminadas", ↑/↓ pueden intercambiar con una tarea oculta.
 - En release no hay DevTools: si algún día se necesita depurar la CSP allí, activar la feature `devtools` de Tauri en un build de prueba.
 
 ## 6. Cómo retomar con Claude
