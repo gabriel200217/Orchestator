@@ -1047,3 +1047,113 @@ mod task_store_tests {
         assert!(TaskRepo::delete(&store, &a.id).is_err());
     }
 }
+
+use crate::domain::{Step, StepDep, StepId, StepStatus};
+use crate::ports::StepRepo;
+
+/// Pasos y dependencias en memoria; imita `UNIQUE(project_id, key)` y la transacción.
+#[derive(Default)]
+pub struct InMemoryStepRepo {
+    steps: Mutex<Vec<Step>>,
+    deps: Mutex<Vec<StepDep>>,
+}
+
+impl StepRepo for InMemoryStepRepo {
+    fn list(&self, project_id: &ProjectId) -> CoreResult<Vec<Step>> {
+        let mut out: Vec<Step> = self
+            .steps
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.project_id == *project_id)
+            .cloned()
+            .collect();
+        out.sort_by_key(|s| s.position);
+        Ok(out)
+    }
+    fn deps(&self, project_id: &ProjectId) -> CoreResult<Vec<StepDep>> {
+        let ids: Vec<StepId> = self.list(project_id)?.iter().map(|s| s.id).collect();
+        Ok(self
+            .deps
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|d| ids.contains(&d.step_id))
+            .copied()
+            .collect())
+    }
+    fn get(&self, id: &StepId) -> CoreResult<Option<Step>> {
+        Ok(self
+            .steps
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|s| s.id == *id)
+            .cloned())
+    }
+    fn insert_pipeline(&self, steps: &[Step], deps: &[StepDep]) -> CoreResult<()> {
+        let mut items = self.steps.lock().unwrap();
+        let clash = steps.iter().any(|n| {
+            items
+                .iter()
+                .any(|s| s.project_id == n.project_id && s.key == n.key)
+        });
+        if clash {
+            return Err(CoreError::Storage(
+                "UNIQUE constraint failed: steps.project_id, steps.key".into(),
+            ));
+        }
+        items.extend(steps.iter().cloned());
+        self.deps.lock().unwrap().extend_from_slice(deps);
+        Ok(())
+    }
+    fn update(&self, step: &Step) -> CoreResult<()> {
+        let mut items = self.steps.lock().unwrap();
+        let slot = items
+            .iter_mut()
+            .find(|s| s.id == step.id)
+            .ok_or_else(|| CoreError::NotFound(format!("paso {}", step.id)))?;
+        *slot = step.clone();
+        Ok(())
+    }
+    fn reset_in_progress(&self, now: DateTime<Utc>) -> CoreResult<Vec<ProjectId>> {
+        let mut out = Vec::new();
+        for s in self.steps.lock().unwrap().iter_mut() {
+            if s.status == StepStatus::InProgress {
+                s.status = StepStatus::Review;
+                s.updated_at = now;
+                if !out.contains(&s.project_id) {
+                    out.push(s.project_id);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod step_store_tests {
+    use super::*;
+    use crate::domain::instantiate_pipeline;
+
+    #[test]
+    fn stores_pipelines_per_project_and_resets_running_steps() {
+        let repo = InMemoryStepRepo::default();
+        let now = Utc::now();
+        let (a, b) = (ProjectId::new(), ProjectId::new());
+        let (sa, da) = instantiate_pipeline(a, false, now);
+        let (sb, db) = instantiate_pipeline(b, false, now);
+        repo.insert_pipeline(&sa, &da).unwrap();
+        repo.insert_pipeline(&sb, &db).unwrap();
+        assert!(repo.insert_pipeline(&sa, &da).is_err());
+        assert_eq!(repo.list(&a).unwrap().len(), 9);
+        assert_eq!(repo.deps(&a).unwrap(), da);
+
+        let mut s = repo.get(&sa[1].id).unwrap().unwrap();
+        s.started(SessionId::new(), now);
+        repo.update(&s).unwrap();
+        assert_eq!(repo.reset_in_progress(now).unwrap(), vec![a]);
+        assert_eq!(repo.get(&s.id).unwrap().unwrap().status, StepStatus::Review);
+        assert!(repo.reset_in_progress(now).unwrap().is_empty());
+    }
+}

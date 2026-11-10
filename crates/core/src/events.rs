@@ -32,6 +32,11 @@ pub enum DomainEvent {
     TasksChanged {
         project_id: ProjectId,
     },
+    /// Cambió algún paso del pipeline del proyecto (no se publica al abrir o
+    /// cerrar sus sesiones: la UI ya refresca entonces).
+    StepsChanged {
+        project_id: ProjectId,
+    },
 }
 
 type Subscriber = Box<dyn Fn(&DomainEvent) + Send + Sync>;
