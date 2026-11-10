@@ -19,7 +19,10 @@ Estado al 2026-11-09:
 ## 0. Retomar aquí
 
 1. Hacer push de `master` cuando el usuario lo pida.
-2. Empezar el plan 6: tareas e hitos (sección 2).
+2. Empezar el plan 6: tareas e hitos con estados y dependencias (sección 2), con
+   `superpowers:brainstorming` → spec → plan.
+3. Orden decidido el 2026-11-10: plan 6 → 7 (terminales por proyecto) → 8 (pasos con
+   mattpocock/skills) → 9 (kanban) → más agentes → Software factory (secciones 2–4).
 
 ### Errores corregidos durante el plan 4
 - E1: "Continuar conversación" fallaba con "not found" tras una sesión continuada y cerrada sin
@@ -61,16 +64,72 @@ Pruebas del plan 5 (verificadas el 2026-11-09 en `BE Backend`):
 
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
-## 2. Siguiente plan (recomendado): tareas e hitos
+## 2. Siguiente plan (recomendado): plan 6, tareas e hitos con estados y dependencias
 
-- CRUD de tareas e hitos por proyecto y porcentaje de avance (spec original, flujo 5).
+Amplía el flujo 5 del spec original para que sirva de base al kanban (plan 9) sin migrar después.
+Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Blocked by" de `to-tickets`.
 
-## 3. Planes posteriores
+- CRUD de hitos y tareas por proyecto.
+- Estado de la tarea (`status`): `backlog` (needs-triage) · `needs_info` · `ready` (con
+  `assignee_kind`: agente o humano) · `in_progress` · `review` · `done` · `wontfix`.
+- Dependencias: `task_deps(task_id, blocked_by)`. Una tarea está bloqueada mientras alguna de
+  sus dependencias no esté `done`.
+- Avance: `done / (total − wontfix)`. El % de un hito se calcula con sus tareas.
+- Evento nuevo `TaskCompleted` en el `EventBus` (`crates/core/src/events.rs`).
+- Migración `007_tasks_milestones.sql`:
+  - `milestones(id, project_id, title, due)`
+  - `tasks(id, project_id, milestone_id?, title, body, status, assignee_kind, created_at, done_at)`
+  - `task_deps(task_id, blocked_by)`
+- Interfaz: lista agrupada por hito en la vista de proyecto, con selector de estado y % de avance.
+  El tablero llega en el plan 9.
+
+## 3. Hitos previos al Software factory (en este orden)
+
+### Plan 7: terminales agrupadas por proyecto
+- Hoy las pestañas son una sola fila global (`tabs`/`activeKey` en `app/src/App.tsx`), aunque cada
+  `TerminalTab` ya lleva su `projectId`.
+- La vista de proyecto muestra solo sus pestañas y el sidebar indica cuántas sesiones vivas tiene
+  cada proyecto. Hay una vista "Todas" opcional.
+- Cambiar de proyecto no cierra sesiones: los `TerminalPane` siguen montados aunque estén ocultos.
+- Solo cambia el frontend (`App.tsx`, `TerminalTabs.tsx`, `ProjectView.tsx`).
+
+### Plan 8: pasos especializados con mattpocock/skills
+- Concepto nuevo, **Paso** (rol): agente + skill o prompt inicial + pasos de los que depende.
+  Un paso solo se lanza cuando terminan sus dependencias.
+- Las skills de [mattpocock/skills](https://github.com/mattpocock/skills) se usan tal cual.
+  Orchestator detecta si están instaladas en el proyecto y, si no, ofrece instalarlas.
+- Pipeline por defecto:
+
+  | Paso | Skills |
+  |---|---|
+  | Inicio | `setup-matt-pocock-skills` + `grill-with-docs` |
+  | Elegir herramientas | `research` / `prototype` (ADRs) |
+  | Creación de issues/tareas | `to-spec` → `to-tickets` |
+  | Implementación (paso implícito entre tareas y test) | `implement` / `implement-spec` + `tdd` |
+  | Test | `tdd` + `code-review` |
+  | Despliegue | `pr` (+ `wizard` para lo que solo puede hacer un humano) |
+  | Verificación de estado | `triage` + `retro` |
+
+- `LaunchCtx` (`crates/core/src/ports/agent.rs`) gana un prompt inicial para que `ClaudeCodeAgent`
+  arranque con, por ejemplo, `claude "/to-tickets ..."`.
+- Importar los tickets que deja `to-tickets` en `.scratch/<feature>/issues/*.md`: cada ticket se
+  convierte en una tarea y su línea "Blocked by" en filas de `task_deps`.
+
+### Plan 9: kanban interno
+- Tablero por proyecto con una columna por estado del plan 6 y arrastrar y soltar. Marca las
+  tareas bloqueadas y la "frontera" (listas y sin bloqueos).
+- Desde una tarjeta se lanza el paso o agente que le corresponde. La sesión queda enlazada con la
+  tarea (`sessions.task_id`): la tarea pasa a `in_progress` al abrir la sesión y a `review` al cerrarla.
+- Resumen del kanban en el dashboard.
+
+## 4. Planes posteriores
 
 - **Más agentes con telemetría:** Codex, Gemini… cada uno es un crate que implementa `AgentAdapter::telemetry()`.
-- **Software factory:** plugins (WASM) suscritos al `EventBus` y orquestación de varios agentes.
+- **Software factory:** plugins (WASM) suscritos al `EventBus` y orquestación multi-agente
+  automática sobre el pipeline del plan 8 y el kanban del plan 9 (p. ej. trabajar la frontera de
+  tareas en paralelo, como `implement-spec`).
 
-## 4. Mejoras menores anotadas en las revisiones
+## 5. Mejoras menores anotadas en las revisiones
 
 - `user_version` negativo o más nuevo: ya protegido; falta `busy_timeout` si algún día hay dos conexiones.
 - Si un cierre coincide con un guardado, el tiempo activo puede contar unos ms de más (sin impacto práctico).
@@ -82,7 +141,7 @@ Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo p
 - Git: si la app se cae a mitad de sesión, esa sesión queda con "sin commit ?".
 - En release no hay DevTools: si algún día se necesita depurar la CSP allí, activar la feature `devtools` de Tauri en un build de prueba.
 
-## 5. Cómo retomar con Claude
+## 6. Cómo retomar con Claude
 
 Abre Claude Code en `E:\Orchestator` y pide, por ejemplo:
 "Lee docs/next-steps.md y continúa por la sección 0".
