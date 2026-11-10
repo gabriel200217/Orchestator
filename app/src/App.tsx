@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, onTasksChanged, onUsage } from "./api";
+import { api, onStepsChanged, onTasksChanged, onUsage } from "./api";
 import { Dashboard } from "./components/dashboard/Dashboard";
 import { Splitter } from "./components/Splitter";
 import { clampSplit, defaultSplit } from "./layout";
@@ -114,6 +114,16 @@ function Shell() {
     const unlisten = onTasksChanged((e) => {
       qc.invalidateQueries({ queryKey: ["tasks", e.projectId] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+    });
+    return () => {
+      unlisten.then((stop) => stop()).catch(() => {});
+    };
+  }, [qc]);
+
+  // Cambios del pipeline (crear, editar, marcar hecho, saltar).
+  useEffect(() => {
+    const unlisten = onStepsChanged((e) => {
+      qc.invalidateQueries({ queryKey: ["steps", e.projectId] });
     });
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});

@@ -125,3 +125,14 @@ button.link { border: none; background: transparent; padding: 0; color: var(--ac
 button.danger { border-color: var(--error); color: var(--error); }
 .new-task { width: 100%; }
 .milestone-form { margin-bottom: 8px; }
+
+.banner { border: 1px solid var(--warn); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+.step-list { list-style: none; margin: 0; padding: 0; }
+.step-row { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin-bottom: 6px; }
+.step-num { color: var(--muted); min-width: 1.5em; text-align: right; }
+.step-prompt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.step-row.status-done strong, .step-row.status-skipped strong { color: var(--muted); }
+.step-row.status-skipped strong { text-decoration: line-through; }
+.step-row.status-in_progress { border-color: var(--accent); }
+.step-editor { margin-top: 6px; }
+.step-editor input { flex: 1; }
