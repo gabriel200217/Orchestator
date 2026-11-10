@@ -32,6 +32,7 @@ export interface Session {
   activeSecs: number;
   exitCode: number | null;
   resumedFrom: string | null;
+  stepId: string | null;
 }
 export interface TimeTotals {
   totalSecs: number;
@@ -203,5 +204,39 @@ export interface MilestonePatch {
   due: string | null;
 }
 export interface TasksEvent {
+  projectId: string;
+}
+
+export type StepStatus = "pending" | "in_progress" | "review" | "done" | "skipped";
+export interface Step {
+  id: string;
+  projectId: string;
+  key: string;
+  title: string;
+  prompt: string;
+  agentId: string;
+  status: StepStatus;
+  position: number;
+  lastSessionId: string | null;
+  updatedAt: string;
+}
+export interface StepView extends Step {
+  /** Dependencias todavía no hechas ni saltadas. */
+  blockedBy: string[];
+}
+export interface ProjectPipeline {
+  steps: StepView[];
+}
+export interface LaunchPlan {
+  stepId: string;
+  projectId: string;
+  agentId: string;
+  prompt: string;
+}
+export interface SkillsStatus {
+  plugin: boolean;
+  setup: boolean;
+}
+export interface StepsEvent {
   projectId: string;
 }

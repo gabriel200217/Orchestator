@@ -6,13 +6,13 @@ import { ProjectForm } from "./ProjectForm";
 import { MetricsPanel } from "./MetricsPanel";
 import { TasksPanel } from "./tasks/TasksPanel";
 import { loadPref, savePref } from "../prefs";
-import { archivePrompt } from "../terminals";
+import { archivePrompt, type OpenExtra } from "../terminals";
 
 interface Props {
   project: ProjectDto;
   agents: AgentInfo[];
   liveTerminals: number;
-  onOpenAgent: (project: ProjectDto, agentId: string) => void;
+  onOpenAgent: (project: ProjectDto, agentId: string, extra?: OpenExtra) => void;
   onArchived: (projectId: string) => void;
 }
 

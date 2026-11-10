@@ -1,4 +1,5 @@
 import type { TerminalTab } from "./components/TerminalPane";
+import type { ReopenMode } from "./components/TerminalTabs";
 
 /** Pestañas de un proyecto, en orden de apertura. En el Dashboard (null) no hay ninguna. */
 export function visibleTabs(tabs: TerminalTab[], projectId: string | null): TerminalTab[] {
@@ -42,4 +43,48 @@ export function archivePrompt(name: string, live: number): string {
   const base = `¿Archivar «${name}»?`;
   if (live === 0) return base;
   return live === 1 ? `${base} Se cerrará 1 terminal.` : `${base} Se cerrarán ${live} terminales.`;
+}
+
+
+/** Opciones al abrir una pestaña: título propio, prompt/paso del pipeline o texto inicial. */
+export interface OpenExtra {
+  title?: string;
+  prompt?: string | null;
+  stepId?: string | null;
+  initialInput?: string | null;
+}
+
+export function newTab(
+  key: string,
+  projectId: string,
+  projectName: string,
+  agent: { name: string; supportsResume: boolean } | undefined,
+  agentId: string,
+  extra: OpenExtra = {},
+): TerminalTab {
+  return {
+    key,
+    projectId,
+    agentId,
+    title: extra.title ?? `${projectName} · ${agent?.name ?? agentId}`,
+    exited: false,
+    supportsResume: agent?.supportsResume ?? false,
+    sessionId: null,
+    resumeFrom: null,
+    prompt: extra.prompt ?? null,
+    stepId: extra.stepId ?? null,
+    initialInput: extra.initialInput ?? null,
+  };
+}
+
+/** Reabrir = key nueva. La entrada inicial no se repite; el paso y el prompt sí. */
+export function reopenedTab(tab: TerminalTab, fresh: string, mode: ReopenMode): TerminalTab {
+  return {
+    ...tab,
+    key: fresh,
+    exited: false,
+    sessionId: null,
+    resumeFrom: mode === "continue" ? tab.sessionId : null,
+    initialInput: null,
+  };
 }

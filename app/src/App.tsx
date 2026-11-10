@@ -7,7 +7,7 @@ import { clampSplit, defaultSplit } from "./layout";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { ProjectView } from "./components/ProjectView";
 import { TerminalTabs, type ReopenMode } from "./components/TerminalTabs";
-import { activeFor, liveCounts, withoutProject } from "./terminals";
+import { activeFor, liveCounts, newTab, reopenedTab, withoutProject, type OpenExtra } from "./terminals";
 import type { TerminalTab } from "./components/TerminalPane";
 import type { ProjectDto, Session } from "./types";
 
@@ -90,6 +90,9 @@ function Shell() {
     qc.invalidateQueries({ queryKey: ["dashboard"] });
     qc.invalidateQueries({ queryKey: ["tools"] });
     qc.invalidateQueries({ queryKey: ["git"] });
+    // Abrir o cerrar una terminal puede cambiar un paso o instalar el plugin.
+    qc.invalidateQueries({ queryKey: ["steps"] });
+    qc.invalidateQueries({ queryKey: ["skills"] });
   }, [qc]);
 
   // Consumo en vivo: cada evento invalida las consultas de uso y de sesiones.
@@ -117,22 +120,10 @@ function Shell() {
     };
   }, [qc]);
 
-  const openAgent = (project: ProjectDto, agentId: string) => {
+  const openAgent = (project: ProjectDto, agentId: string, extra: OpenExtra = {}) => {
     const agent = agentList.find((a) => a.id === agentId);
     const key = crypto.randomUUID();
-    setTabs((t) => [
-      ...t,
-      {
-        key,
-        projectId: project.id,
-        agentId,
-        title: `${project.name} · ${agent?.name ?? agentId}`,
-        exited: false,
-        supportsResume: agent?.supportsResume ?? false,
-        sessionId: null,
-        resumeFrom: null,
-      },
-    ]);
+    setTabs((t) => [...t, newTab(key, project.id, project.name, agent, agentId, extra)]);
     remember(project.id, key);
   };
 
@@ -157,13 +148,7 @@ function Shell() {
   // Reabrir = nueva key → TerminalPane se vuelve a montar y lanza otra sesión.
   const reopenTab = (key: string, mode: ReopenMode) => {
     const fresh = crypto.randomUUID();
-    setTabs((t) =>
-      t.map((x) =>
-        x.key === key
-          ? { ...x, key: fresh, exited: false, sessionId: null, resumeFrom: mode === "continue" ? x.sessionId : null }
-          : x,
-      ),
-    );
+    setTabs((t) => t.map((x) => (x.key === key ? reopenedTab(x, fresh, mode) : x)));
     const tab = tabs.find((x) => x.key === key);
     if (tab) remember(tab.projectId, fresh);
   };
