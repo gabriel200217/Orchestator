@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, onUsage } from "./api";
+import { api, onTasksChanged, onUsage } from "./api";
 import { Dashboard } from "./components/dashboard/Dashboard";
 import { Splitter } from "./components/Splitter";
 import { clampSplit, defaultSplit } from "./layout";
@@ -94,6 +94,17 @@ function Shell() {
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["tools"] });
       qc.invalidateQueries({ queryKey: ["git"] });
+    });
+    return () => {
+      unlisten.then((stop) => stop()).catch(() => {});
+    };
+  }, [qc]);
+
+  // Cambios de tareas (desde la UI o, en el futuro, desde agentes).
+  useEffect(() => {
+    const unlisten = onTasksChanged((e) => {
+      qc.invalidateQueries({ queryKey: ["tasks", e.projectId] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
     });
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});

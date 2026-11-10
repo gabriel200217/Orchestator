@@ -99,3 +99,25 @@ tr.tools-row > td { background: #12151c; padding: 6px 12px 10px; }
 .git-add { color: #4caf7a; }
 .git-del { color: #e06c6c; }
 button.link { border: none; background: transparent; padding: 0; color: var(--accent); cursor: pointer; }
+.spacer { flex: 1; }
+.subtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 12px 0; }
+.subtabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
+.subtabs button.active { border-bottom-color: var(--accent); color: var(--accent); }
+.tasks-header { margin-bottom: 8px; flex-wrap: wrap; }
+.progress { display: inline-flex; align-items: center; gap: 6px; }
+.progress-track { width: 80px; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+.progress-fill { display: block; height: 100%; background: var(--accent); }
+.progress-label { font-size: 12px; color: var(--muted); }
+.milestone { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+.milestone-header h4 { margin: 0; }
+.overdue { color: var(--error); font-size: 12px; font-weight: 600; }
+.task-list { list-style: none; margin: 6px 0; padding: 0; }
+.task-row { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.task-row.closed .task-title { color: var(--muted); text-decoration: line-through; }
+.chip { font-size: 12px; }
+.task-editor { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 8px 12px; }
+.task-editor textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
+.task-editor .deps ul { margin: 4px 0; padding-left: 18px; }
+button.danger { border-color: var(--error); color: var(--error); }
+.new-task { width: 100%; }
+.milestone-form { margin-bottom: 8px; }

@@ -4,6 +4,8 @@ import { api } from "../api";
 import type { AgentInfo, ProjectDto } from "../types";
 import { ProjectForm } from "./ProjectForm";
 import { MetricsPanel } from "./MetricsPanel";
+import { TasksPanel } from "./tasks/TasksPanel";
+import { loadPref, savePref } from "../prefs";
 
 interface Props {
   project: ProjectDto;
@@ -17,6 +19,11 @@ export function ProjectView({ project, agents, onOpenAgent, onArchived }: Props)
   const [editing, setEditing] = useState(false);
   const [agentId, setAgentId] = useState(project.defaultAgent);
   useEffect(() => setAgentId(project.defaultAgent), [project.id, project.defaultAgent]);
+  const [tab, setTab] = useState(() => loadPref("project.tab", ["tasks", "metrics"] as const, "tasks"));
+  const pick = (t: "tasks" | "metrics") => {
+    setTab(t);
+    savePref("project.tab", t);
+  };
 
   const archive = useMutation({
     mutationFn: () => api.archiveProject(project.id),
@@ -55,7 +62,11 @@ export function ProjectView({ project, agents, onOpenAgent, onArchived }: Props)
         </div>
       </header>
       {archive.error && <p className="error">{String(archive.error)}</p>}
-      <MetricsPanel projectId={project.id} />
+      <nav className="subtabs" role="tablist">
+        <button role="tab" aria-selected={tab === "tasks"} className={tab === "tasks" ? "active" : ""} onClick={() => pick("tasks")}>Tareas</button>
+        <button role="tab" aria-selected={tab === "metrics"} className={tab === "metrics" ? "active" : ""} onClick={() => pick("metrics")}>Métricas</button>
+      </nav>
+      {tab === "tasks" ? <TasksPanel projectId={project.id} /> : <MetricsPanel projectId={project.id} />}
     </section>
   );
 }
