@@ -21,13 +21,19 @@ Estado al 2026-11-10:
   `done / (total − wontfix)` por hito y proyecto (migración 007), pestaña Tareas en la vista de
   proyecto y columna Avance en el dashboard. Spec y plan en
   `docs/superpowers/specs|plans/2026-11-10-orchestator-plan6-tasks*`. Verificado a mano.
+- Plan 7 (terminales agrupadas por proyecto): terminado el 2026-11-10 en la rama
+  `plan7-terminals`, pendiente de merge. Cada proyecto muestra solo sus terminales y recuerda su
+  última pestaña; el Dashboard ocupa toda la altura sin terminales (las sesiones siguen vivas);
+  el sidebar muestra "● N" terminales vivas; archivar pide confirmación y cierra las terminales
+  del proyecto. Solo frontend (`app/src/terminals.ts`). Spec y plan en
+  `docs/superpowers/specs|plans/2026-11-10-orchestator-plan7-project-terminals*`. Verificado a mano.
 
 ## 0. Retomar aquí
 
-1. Planes 1–6 en `origin/master`. Push solo cuando el usuario lo pida.
-2. Empezar el plan 7: terminales agrupadas por proyecto (sección 3), con
+1. Mergear `plan7-terminals` en `master` y hacer push cuando el usuario lo pida.
+2. Empezar el plan 8: pasos especializados con mattpocock/skills (sección 3), con
    `superpowers:brainstorming` → spec → plan.
-3. Orden decidido el 2026-11-10: plan 6 (hecho) → 7 (terminales por proyecto) → 8 (pasos con
+3. Orden decidido el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8 (pasos con
    mattpocock/skills) → 9 (kanban) → más agentes → Software factory (secciones 2–4).
 
 ### Errores corregidos durante el plan 4
@@ -79,6 +85,16 @@ cuadro "Nueva tarea" de su recuadro, o se mueven después desde el editor de la 
 19. ↑/↓ reordenan. El botón "Ocultar terminadas" oculta A y B, y se recuerda al cambiar de proyecto.
 20. El dashboard muestra la columna Avance ("—" sin tareas) y la consola, sin errores ni violaciones de CSP.
 
+Pruebas del plan 7 (verificadas el 2026-11-10):
+21. Dos terminales en A y una en B: cada proyecto muestra solo las suyas y el sidebar, "● 2" y "● 1".
+22. Activar la primera pestaña de A, ir a B y volver: sigue activa la primera.
+23. En el Dashboard no hay terminales ni divisor; al volver a A, lo escrito sigue en pantalla y hay foco.
+24. `exit` en una terminal: el chip baja en uno y la pestaña conserva los botones de reabrir.
+25. Cerrar la pestaña activa con ✕: pasa a activa la última que queda en el proyecto.
+26. Archivar B con una terminal viva avisa "Se cerrará 1 terminal."; cancelar no cambia nada y
+    aceptar no deja `node.exe`/`claude.exe` de esa sesión.
+27. La consola no muestra errores.
+
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
 ## 2. Plan 6 (hecho): tareas e hitos con estados y dependencias
@@ -102,13 +118,10 @@ Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Bloc
 
 ## 3. Hitos previos al Software factory (en este orden)
 
-### Plan 7: terminales agrupadas por proyecto
-- Hoy las pestañas son una sola fila global (`tabs`/`activeKey` en `app/src/App.tsx`), aunque cada
-  `TerminalTab` ya lleva su `projectId`.
-- La vista de proyecto muestra solo sus pestañas y el sidebar indica cuántas sesiones vivas tiene
-  cada proyecto. Hay una vista "Todas" opcional.
+### Plan 7 (hecho): terminales agrupadas por proyecto
+- La vista de proyecto muestra solo sus pestañas y el sidebar indica cuántas terminales vivas
+  tiene cada proyecto. Se descartó la vista "Todas": el Dashboard no muestra terminales.
 - Cambiar de proyecto no cierra sesiones: los `TerminalPane` siguen montados aunque estén ocultos.
-- Solo cambia el frontend (`App.tsx`, `TerminalTabs.tsx`, `ProjectView.tsx`).
 
 ### Plan 8: pasos especializados con mattpocock/skills
 - Concepto nuevo, **Paso** (rol): agente + skill o prompt inicial + pasos de los que depende.
