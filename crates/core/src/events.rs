@@ -2,7 +2,7 @@
 //! en el núcleo (UI en vivo, plugins, futura orquestación).
 use std::sync::RwLock;
 
-use crate::domain::{ProjectId, Session, SessionId, UsageTotals};
+use crate::domain::{ProjectId, Session, SessionId, TaskId, UsageTotals};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DomainEvent {
@@ -21,6 +21,15 @@ pub enum DomainEvent {
     /// Se guardó el delta sin commit de una sesión cerrada.
     GitRecorded {
         session_id: SessionId,
+        project_id: ProjectId,
+    },
+    /// Una tarea entró en `done`.
+    TaskCompleted {
+        task_id: TaskId,
+        project_id: ProjectId,
+    },
+    /// Cambió cualquier tarea, hito o dependencia del proyecto.
+    TasksChanged {
         project_id: ProjectId,
     },
 }

@@ -809,3 +809,241 @@ mod git_fake_tests {
         );
     }
 }
+use crate::domain::{Milestone, MilestoneId, Progress, Task, TaskDep, TaskId, progress};
+use crate::ports::{MilestoneRepo, TaskRepo};
+
+/// Hitos, tareas y dependencias en memoria; imita las FK de SQLite
+/// (borrar un hito deja sus tareas sin hito; borrar una tarea borra sus dependencias).
+#[derive(Default)]
+pub struct InMemoryTaskStore {
+    milestones: Mutex<Vec<Milestone>>,
+    tasks: Mutex<Vec<Task>>,
+    deps: Mutex<Vec<TaskDep>>,
+}
+
+impl MilestoneRepo for InMemoryTaskStore {
+    fn insert(&self, m: &Milestone) -> CoreResult<()> {
+        self.milestones.lock().unwrap().push(m.clone());
+        Ok(())
+    }
+    fn update(&self, m: &Milestone) -> CoreResult<()> {
+        let mut items = self.milestones.lock().unwrap();
+        let slot = items
+            .iter_mut()
+            .find(|x| x.id == m.id)
+            .ok_or_else(|| CoreError::NotFound(format!("hito {}", m.id)))?;
+        *slot = m.clone();
+        Ok(())
+    }
+    fn delete(&self, id: &MilestoneId) -> CoreResult<()> {
+        let mut items = self.milestones.lock().unwrap();
+        let before = items.len();
+        items.retain(|x| x.id != *id);
+        if items.len() == before {
+            return Err(CoreError::NotFound(format!("hito {id}")));
+        }
+        for t in self.tasks.lock().unwrap().iter_mut() {
+            if t.milestone_id == Some(*id) {
+                t.milestone_id = None;
+            }
+        }
+        Ok(())
+    }
+    fn get(&self, id: &MilestoneId) -> CoreResult<Option<Milestone>> {
+        Ok(self
+            .milestones
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|x| x.id == *id)
+            .cloned())
+    }
+    fn list_by_project(&self, project_id: &ProjectId) -> CoreResult<Vec<Milestone>> {
+        let mut out: Vec<Milestone> = self
+            .milestones
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m.project_id == *project_id)
+            .cloned()
+            .collect();
+        out.sort_by_key(|m| (m.due.is_none(), m.due, m.created_at));
+        Ok(out)
+    }
+}
+
+impl TaskRepo for InMemoryTaskStore {
+    fn insert(&self, t: &Task) -> CoreResult<()> {
+        self.tasks.lock().unwrap().push(t.clone());
+        Ok(())
+    }
+    fn update(&self, t: &Task) -> CoreResult<()> {
+        let mut items = self.tasks.lock().unwrap();
+        let slot = items
+            .iter_mut()
+            .find(|x| x.id == t.id)
+            .ok_or_else(|| CoreError::NotFound(format!("tarea {}", t.id)))?;
+        *slot = t.clone();
+        Ok(())
+    }
+    fn delete(&self, id: &TaskId) -> CoreResult<()> {
+        let mut items = self.tasks.lock().unwrap();
+        let before = items.len();
+        items.retain(|x| x.id != *id);
+        if items.len() == before {
+            return Err(CoreError::NotFound(format!("tarea {id}")));
+        }
+        self.deps
+            .lock()
+            .unwrap()
+            .retain(|d| d.task_id != *id && d.blocked_by != *id);
+        Ok(())
+    }
+    fn get(&self, id: &TaskId) -> CoreResult<Option<Task>> {
+        Ok(self
+            .tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|x| x.id == *id)
+            .cloned())
+    }
+    fn list_by_project(&self, project_id: &ProjectId) -> CoreResult<Vec<Task>> {
+        let mut out: Vec<Task> = self
+            .tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.project_id == *project_id)
+            .cloned()
+            .collect();
+        out.sort_by_key(|t| (t.position, t.created_at));
+        Ok(out)
+    }
+    fn max_position(
+        &self,
+        project_id: &ProjectId,
+        milestone_id: Option<&MilestoneId>,
+    ) -> CoreResult<Option<i64>> {
+        Ok(self
+            .tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.project_id == *project_id && t.milestone_id.as_ref() == milestone_id)
+            .map(|t| t.position)
+            .max())
+    }
+    fn swap_positions(&self, a: &TaskId, b: &TaskId) -> CoreResult<()> {
+        let mut items = self.tasks.lock().unwrap();
+        let pa = items.iter().find(|t| t.id == *a).map(|t| t.position);
+        let pb = items.iter().find(|t| t.id == *b).map(|t| t.position);
+        let (Some(pa), Some(pb)) = (pa, pb) else {
+            return Err(CoreError::NotFound("tarea".into()));
+        };
+        for t in items.iter_mut() {
+            if t.id == *a {
+                t.position = pb;
+            } else if t.id == *b {
+                t.position = pa;
+            }
+        }
+        Ok(())
+    }
+    fn deps_by_project(&self, project_id: &ProjectId) -> CoreResult<Vec<TaskDep>> {
+        let tasks = self.tasks.lock().unwrap();
+        let ids: HashSet<TaskId> = tasks
+            .iter()
+            .filter(|t| t.project_id == *project_id)
+            .map(|t| t.id)
+            .collect();
+        Ok(self
+            .deps
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|d| ids.contains(&d.task_id))
+            .copied()
+            .collect())
+    }
+    fn add_dep(&self, dep: &TaskDep) -> CoreResult<()> {
+        let mut deps = self.deps.lock().unwrap();
+        if !deps.contains(dep) {
+            deps.push(*dep);
+        }
+        Ok(())
+    }
+    fn remove_dep(&self, dep: &TaskDep) -> CoreResult<()> {
+        self.deps.lock().unwrap().retain(|d| d != dep);
+        Ok(())
+    }
+    fn progress_by_project(&self) -> CoreResult<Vec<(ProjectId, Progress)>> {
+        let tasks = self.tasks.lock().unwrap();
+        let mut by: HashMap<ProjectId, Vec<&Task>> = HashMap::new();
+        for t in tasks.iter() {
+            by.entry(t.project_id).or_default().push(t);
+        }
+        Ok(by
+            .into_iter()
+            .map(|(pid, ts)| (pid, progress(ts)))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod task_store_tests {
+    use super::*;
+    use crate::domain::{NewMilestone, NewTask};
+
+    #[test]
+    fn deleting_milestone_and_task_mimics_foreign_keys() {
+        let store = InMemoryTaskStore::default();
+        let pid = ProjectId::new();
+        let now = Utc::now();
+        let m = Milestone::create(
+            NewMilestone {
+                project_id: pid,
+                title: "M".into(),
+                due: None,
+            },
+            now,
+        )
+        .unwrap();
+        MilestoneRepo::insert(&store, &m).unwrap();
+        let new = |title: &str| NewTask {
+            project_id: pid,
+            milestone_id: Some(m.id),
+            title: title.into(),
+            body: String::new(),
+        };
+        let a = Task::create(new("a"), 0, now).unwrap();
+        let b = Task::create(new("b"), 1, now).unwrap();
+        TaskRepo::insert(&store, &a).unwrap();
+        TaskRepo::insert(&store, &b).unwrap();
+        store
+            .add_dep(&TaskDep {
+                task_id: b.id,
+                blocked_by: a.id,
+            })
+            .unwrap();
+        store
+            .add_dep(&TaskDep {
+                task_id: b.id,
+                blocked_by: a.id,
+            })
+            .unwrap();
+        assert_eq!(store.deps_by_project(&pid).unwrap().len(), 1);
+
+        MilestoneRepo::delete(&store, &m.id).unwrap();
+        assert!(
+            TaskRepo::get(&store, &a.id)
+                .unwrap()
+                .unwrap()
+                .milestone_id
+                .is_none()
+        );
+        TaskRepo::delete(&store, &a.id).unwrap();
+        assert!(store.deps_by_project(&pid).unwrap().is_empty());
+        assert!(TaskRepo::delete(&store, &a.id).is_err());
+    }
+}
