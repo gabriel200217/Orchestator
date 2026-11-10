@@ -10,14 +10,14 @@ use orchestator_core::events::EventBus;
 use orchestator_core::ports::{Clock, SessionRepo, SystemClock};
 use orchestator_core::registry::AgentRegistry;
 use orchestator_core::services::{
-    DashboardService, GitDeps, GitService, ProjectService, SessionDeps, SessionService,
-    TelemetryService, ToolService,
+    DashboardService, GitDeps, GitService, ProjectService, SessionDeps, SessionService, TaskDeps,
+    TaskService, TelemetryService, ToolService,
 };
 use orchestator_git::GitCli;
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
-    Db, SqliteActivityRepo, SqliteProjectRepo, SqliteSessionPendingRepo, SqliteSessionRepo,
-    SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
+    Db, SqliteActivityRepo, SqliteMilestoneRepo, SqliteProjectRepo, SqliteSessionPendingRepo,
+    SqliteSessionRepo, SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
 };
 
 pub const IDLE_MINUTES: i64 = 5;
@@ -33,6 +33,7 @@ pub struct AppState {
     pub events: Arc<EventBus>,
     pub tools: Arc<ToolService>,
     pub git: Arc<GitService>,
+    pub tasks: TaskService,
 }
 
 impl AppState {
@@ -45,6 +46,7 @@ impl AppState {
         let activity_repo = Arc::new(SqliteActivityRepo::new(db.clone()));
         let pending_repo = Arc::new(SqliteSessionPendingRepo::new(db.clone()));
         let task_repo = Arc::new(SqliteTaskRepo::new(db.clone()));
+        let milestone_repo = Arc::new(SqliteMilestoneRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
@@ -91,6 +93,13 @@ impl AppState {
         });
 
         Ok(Self {
+            tasks: TaskService::new(TaskDeps {
+                projects: project_repo.clone(),
+                milestones: milestone_repo,
+                tasks: task_repo.clone(),
+                clock: clock.clone(),
+                events: events.clone(),
+            }),
             dashboard: DashboardService::new(
                 project_repo.clone(),
                 activity_repo,
@@ -149,6 +158,12 @@ mod tests {
         let report = state.git.git_stats(&chrono::Local::now(), 7, None).unwrap();
         assert!(report.by_project.is_empty() && report.errors.is_empty());
         assert_eq!(report.without_repo, 1);
+        let tasks = state
+            .tasks
+            .project_tasks(&p.id, chrono::Local::now().date_naive())
+            .unwrap();
+        assert!(tasks.tasks.is_empty() && tasks.milestones.is_empty());
+        assert_eq!(dash.projects[0].progress.counted, 0);
         state.git.drain();
     }
 }

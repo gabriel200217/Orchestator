@@ -5,6 +5,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 pub const USAGE_EVENT: &str = "usage://recorded";
+pub const TASKS_EVENT: &str = "tasks://changed";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,13 +42,34 @@ pub fn usage_event(event: &DomainEvent) -> Option<UsageEvent> {
     }
 }
 
-/// Reenvía `UsageRecorded`, `ToolsRecorded` y `GitRecorded` como `usage://recorded` a la UI.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TasksEvent {
+    pub project_id: ProjectId,
+}
+
+pub fn tasks_event(event: &DomainEvent) -> Option<TasksEvent> {
+    match event {
+        DomainEvent::TasksChanged { project_id } => Some(TasksEvent {
+            project_id: *project_id,
+        }),
+        _ => None,
+    }
+}
+
+/// Reenvía `UsageRecorded`, `ToolsRecorded` y `GitRecorded` como `usage://recorded`,
+/// y `TasksChanged` como `tasks://changed`, a la UI.
 pub fn forward(bus: &EventBus, app: AppHandle) {
     bus.subscribe(move |event| {
         if let Some(payload) = usage_event(event)
             && let Err(e) = app.emit(USAGE_EVENT, payload)
         {
             eprintln!("no se pudo emitir {USAGE_EVENT}: {e}");
+        }
+        if let Some(payload) = tasks_event(event)
+            && let Err(e) = app.emit(TASKS_EVENT, payload)
+        {
+            eprintln!("no se pudo emitir {TASKS_EVENT}: {e}");
         }
     });
 }
@@ -88,5 +110,21 @@ mod tests {
         })
         .unwrap();
         assert_eq!((got.session_id, got.project_id), (sid, pid));
+    }
+
+    #[test]
+    fn tasks_changed_is_forwarded_on_its_own_channel() {
+        let pid = ProjectId::new();
+        let ev = DomainEvent::TasksChanged { project_id: pid };
+        assert!(usage_event(&ev).is_none());
+        let payload = tasks_event(&ev).unwrap();
+        assert_eq!(payload.project_id, pid);
+        let json = serde_json::to_value(&payload).unwrap();
+        assert!(json.get("projectId").is_some());
+        let done = DomainEvent::TaskCompleted {
+            task_id: orchestator_core::domain::TaskId::new(),
+            project_id: pid,
+        };
+        assert!(tasks_event(&done).is_none());
     }
 }

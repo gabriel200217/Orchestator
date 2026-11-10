@@ -3,10 +3,12 @@ use std::sync::Arc;
 use chrono::Local;
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
-    Dashboard, GitReport, NewProject, Project, ProjectId, Session, SessionGit, SessionId,
-    TimeTotals, ToolStats, UsageTotals,
+    Dashboard, GitReport, Milestone, MilestoneId, MilestonePatch, NewMilestone, NewProject,
+    NewTask, Project, ProjectId, ProjectTasks, Session, SessionGit, SessionId, Task, TaskId,
+    TaskPatch, TaskStatus, TimeTotals, ToolStats, UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
+use orchestator_core::services::Direction;
 use serde::Serialize;
 use tauri::State;
 use tauri::ipc::Channel;
@@ -242,4 +244,87 @@ pub fn git_stats(
         .git
         .git_stats(&Local::now(), days, project_id.as_ref())
         .map_err(err)
+}
+
+#[tauri::command]
+pub fn project_tasks(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<ProjectTasks, String> {
+    state
+        .tasks
+        .project_tasks(&project_id, Local::now().date_naive())
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn milestone_create(
+    state: State<'_, AppState>,
+    input: NewMilestone,
+) -> Result<Milestone, String> {
+    state.tasks.create_milestone(input).map_err(err)
+}
+
+#[tauri::command]
+pub fn milestone_update(
+    state: State<'_, AppState>,
+    patch: MilestonePatch,
+) -> Result<Milestone, String> {
+    state.tasks.update_milestone(patch).map_err(err)
+}
+
+#[tauri::command]
+pub fn milestone_delete(state: State<'_, AppState>, id: MilestoneId) -> Result<(), String> {
+    state.tasks.delete_milestone(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn task_create(state: State<'_, AppState>, input: NewTask) -> Result<Task, String> {
+    state.tasks.create_task(input).map_err(err)
+}
+
+#[tauri::command]
+pub fn task_update(state: State<'_, AppState>, patch: TaskPatch) -> Result<Task, String> {
+    state.tasks.update_task(patch).map_err(err)
+}
+
+#[tauri::command]
+pub fn task_move(
+    state: State<'_, AppState>,
+    id: TaskId,
+    direction: Direction,
+) -> Result<(), String> {
+    state.tasks.move_task(&id, direction).map_err(err)
+}
+
+#[tauri::command]
+pub fn task_set_status(
+    state: State<'_, AppState>,
+    id: TaskId,
+    status: TaskStatus,
+) -> Result<Task, String> {
+    state.tasks.set_status(&id, status).map_err(err)
+}
+
+#[tauri::command]
+pub fn task_delete(state: State<'_, AppState>, id: TaskId) -> Result<(), String> {
+    state.tasks.delete_task(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn task_dep_add(
+    state: State<'_, AppState>,
+    task_id: TaskId,
+    blocked_by: TaskId,
+) -> Result<(), String> {
+    state.tasks.add_dep(&task_id, &blocked_by).map_err(err)
+}
+
+#[tauri::command]
+pub fn task_dep_remove(
+    state: State<'_, AppState>,
+    task_id: TaskId,
+    blocked_by: TaskId,
+) -> Result<(), String> {
+    state.tasks.remove_dep(&task_id, &blocked_by).map_err(err)
 }
