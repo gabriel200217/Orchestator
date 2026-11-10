@@ -21,8 +21,8 @@ Estado al 2026-11-10:
   `done / (total − wontfix)` por hito y proyecto (migración 007), pestaña Tareas en la vista de
   proyecto y columna Avance en el dashboard. Spec y plan en
   `docs/superpowers/specs|plans/2026-11-10-orchestator-plan6-tasks*`. Verificado a mano.
-- Plan 7 (terminales agrupadas por proyecto): terminado el 2026-11-10 en la rama
-  `plan7-terminals`, pendiente de merge. Cada proyecto muestra solo sus terminales y recuerda su
+- Plan 7 (terminales agrupadas por proyecto): mergeado en `master` y `origin/master` el
+  2026-11-10. Cada proyecto muestra solo sus terminales y recuerda su
   última pestaña; el Dashboard ocupa toda la altura sin terminales (las sesiones siguen vivas);
   el sidebar muestra "● N" terminales vivas; archivar pide confirmación y cierra las terminales
   del proyecto. Solo frontend (`app/src/terminals.ts`). Spec y plan en
@@ -30,7 +30,7 @@ Estado al 2026-11-10:
 
 ## 0. Retomar aquí
 
-1. Mergear `plan7-terminals` en `master` y hacer push cuando el usuario lo pida.
+1. Planes 1–7 en `origin/master`. Push solo cuando el usuario lo pida.
 2. Empezar el plan 8: pasos especializados con mattpocock/skills (sección 3), con
    `superpowers:brainstorming` → spec → plan.
 3. Orden decidido el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8 (pasos con
