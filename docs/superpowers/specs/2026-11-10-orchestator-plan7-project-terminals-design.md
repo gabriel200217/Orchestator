@@ -77,8 +77,8 @@ Funciones sin efectos sobre `TerminalTab[]` (tipo de `components/TerminalPane.ts
 
 ### `components/ProjectSidebar.tsx`
 - Prop nueva `liveCounts: Record<string, number>`.
-- Junto al nombre: `<span className="chip live" title="1 terminal en marcha" o "N terminales en marcha">● N</span>` si
-  N > 0.
+- Junto al nombre, si N > 0: `<span className="chip live" title={…}>● N</span>`, con `title`
+  "1 terminal en marcha" o "N terminales en marcha".
 
 ### `components/ProjectView.tsx`
 - Prop nueva `liveTerminals: number`; `onArchived` pasa a ser `(projectId: string) => void`.
