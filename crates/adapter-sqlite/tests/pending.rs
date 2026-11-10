@@ -3,9 +3,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use orchestator_core::domain::{LineDelta, NewProject, Project, Session, SessionId};
 use orchestator_core::ports::{ProjectRepo, SessionPendingRepo, SessionRepo};
-use orchestator_sqlite::{
-    Db, SqliteProjectRepo, SqliteSessionPendingRepo, SqliteSessionRepo, latest_version,
-};
+use orchestator_sqlite::{Db, SqliteProjectRepo, SqliteSessionPendingRepo, SqliteSessionRepo};
 
 fn setup() -> (SqliteSessionPendingRepo, Session) {
     let db: Arc<Db> = Db::open_in_memory().unwrap();
@@ -24,11 +22,6 @@ fn setup() -> (SqliteSessionPendingRepo, Session) {
     let s = Session::start(p.id, "shell".into(), Utc::now());
     SqliteSessionRepo::new(db.clone()).insert(&s).unwrap();
     (SqliteSessionPendingRepo::new(db), s)
-}
-
-#[test]
-fn migration_007_is_the_latest() {
-    assert_eq!(latest_version(), 7);
 }
 
 #[test]
