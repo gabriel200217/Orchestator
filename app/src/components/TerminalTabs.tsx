@@ -1,11 +1,15 @@
 import type { Session } from "../types";
+import { visibleTabs } from "../terminals";
 import { TerminalPane, type TerminalTab } from "./TerminalPane";
 import { UsageLine } from "./UsageLine";
 
 export type ReopenMode = "new" | "continue";
 
 interface Props {
+  /** Todas las pestañas, de todos los proyectos: sus panes nunca se desmontan al cambiar de vista. */
   tabs: TerminalTab[];
+  /** Proyecto seleccionado; null en el Dashboard (panel oculto). */
+  projectId: string | null;
   activeKey: string | null;
   onSelect: (key: string) => void;
   onClose: (key: string) => void;
@@ -14,25 +18,27 @@ interface Props {
   onExit: (key: string, code: number | null) => void;
 }
 
-export function TerminalTabs({ tabs, activeKey, onSelect, onClose, onReopen, onStarted, onExit }: Props) {
-  if (tabs.length === 0) {
-    return <div className="terminals"><p className="muted empty">Sin terminales abiertas. Usa “Abrir agente”.</p></div>;
-  }
-  const active = tabs.find((t) => t.key === activeKey);
+export function TerminalTabs({ tabs, projectId, activeKey, onSelect, onClose, onReopen, onStarted, onExit }: Props) {
+  const visible = visibleTabs(tabs, projectId);
+  const active = visible.find((t) => t.key === activeKey);
   return (
-    <div className="terminals">
-      <div className="tabbar">
-        {tabs.map((t) => (
-          <div
-            key={t.key}
-            className={`tab ${t.key === activeKey ? "active" : ""} ${t.exited ? "exited" : ""}`}
-            onClick={() => onSelect(t.key)}
-          >
-            {t.title}
-            <button className="close" title="Cerrar" onClick={(e) => { e.stopPropagation(); onClose(t.key); }}>✕</button>
-          </div>
-        ))}
-      </div>
+    <div className="terminals" hidden={projectId === null}>
+      {visible.length === 0 ? (
+        <p className="muted empty">Sin terminales abiertas. Usa “Abrir agente”.</p>
+      ) : (
+        <div className="tabbar">
+          {visible.map((t) => (
+            <div
+              key={t.key}
+              className={`tab ${t.key === activeKey ? "active" : ""} ${t.exited ? "exited" : ""}`}
+              onClick={() => onSelect(t.key)}
+            >
+              {t.title}
+              <button className="close" title="Cerrar" onClick={(e) => { e.stopPropagation(); onClose(t.key); }}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
       {active?.sessionId && <UsageLine sessionId={active.sessionId} />}
       <div className="terminal-body">
         {active?.exited && (

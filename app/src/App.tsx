@@ -7,6 +7,7 @@ import { clampSplit, defaultSplit } from "./layout";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { ProjectView } from "./components/ProjectView";
 import { TerminalTabs, type ReopenMode } from "./components/TerminalTabs";
+import { activeFor } from "./terminals";
 import type { TerminalTab } from "./components/TerminalPane";
 import type { ProjectDto, Session } from "./types";
 
@@ -44,7 +45,10 @@ function Shell() {
   const qc = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  // Pestaña activa recordada por proyecto (en memoria mientras la app esté abierta).
+  const [activeByProject, setActiveByProject] = useState<Record<string, string>>({});
+  const remember = (projectId: string, key: string) =>
+    setActiveByProject((m) => ({ ...m, [projectId]: key }));
 
   // Divisor entre el panel de arriba y las terminales. `split` = altura elegida
   // (null = por defecto); se acota en cada render según la altura disponible.
@@ -77,6 +81,7 @@ function Shell() {
   const list = projects.data ?? [];
   const agentList = agents.data ?? [];
   const selected = list.find((p) => p.id === selectedId) ?? null;
+  const activeKey = activeFor(tabs, activeByProject, selected?.id ?? null);
 
   const refreshMetrics = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["time"] });
@@ -127,14 +132,18 @@ function Shell() {
         resumeFrom: null,
       },
     ]);
-    setActiveKey(key);
+    remember(project.id, key);
   };
 
+  // La siguiente pestaña activa la resuelve `activeFor`.
   const closeTab = (key: string) => {
-    const next = tabs.filter((x) => x.key !== key);
-    setTabs(next);
-    if (activeKey === key) setActiveKey(next.at(-1)?.key ?? null);
+    setTabs((t) => t.filter((x) => x.key !== key));
     refreshMetrics();
+  };
+
+  const selectTab = (key: string) => {
+    const tab = tabs.find((x) => x.key === key);
+    if (tab) remember(tab.projectId, key);
   };
 
   // Reabrir = nueva key → TerminalPane se vuelve a montar y lanza otra sesión.
@@ -147,7 +156,8 @@ function Shell() {
           : x,
       ),
     );
-    setActiveKey(fresh);
+    const tab = tabs.find((x) => x.key === key);
+    if (tab) remember(tab.projectId, fresh);
   };
 
   const onStarted = useCallback((key: string, session: Session) => {
@@ -164,7 +174,10 @@ function Shell() {
     <div className="layout">
       <ProjectSidebar projects={list} agents={agentList} selectedId={selectedId} onSelect={setSelectedId} />
       <main className="main" ref={mainRef}>
-        <div className="main-top" style={mainHeight > 0 ? { height: topHeight } : undefined}>
+        <div
+          className={`main-top${selected ? "" : " full"}`}
+          style={selected && mainHeight > 0 ? { height: topHeight } : undefined}
+        >
           {projects.error && <p className="error">{String(projects.error)}</p>}
           {selected ? (
             <ProjectView key={selected.id} project={selected} agents={agentList} onOpenAgent={openAgent} onArchived={() => setSelectedId(null)} />
@@ -172,11 +185,14 @@ function Shell() {
             <Dashboard onSelect={setSelectedId} />
           )}
         </div>
-        <Splitter value={topHeight} max={mainHeight} onChange={changeSplit} onCommit={() => saveSplit(splitRef.current)} onReset={resetSplit} />
+        {selected && (
+          <Splitter value={topHeight} max={mainHeight} onChange={changeSplit} onCommit={() => saveSplit(splitRef.current)} onReset={resetSplit} />
+        )}
         <TerminalTabs
           tabs={tabs}
+          projectId={selected?.id ?? null}
           activeKey={activeKey}
-          onSelect={setActiveKey}
+          onSelect={selectTab}
           onClose={closeTab}
           onReopen={reopenTab}
           onStarted={onStarted}
