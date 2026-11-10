@@ -56,7 +56,7 @@ CREATE TABLE milestones (
   project_id TEXT NOT NULL REFERENCES projects(id),
   title TEXT NOT NULL,
   due TEXT,                 -- YYYY-MM-DD
-  created_at TEXT NOT NULL
+  created_at INTEGER NOT NULL -- epoch ms, como el resto de tablas
 );
 CREATE INDEX idx_milestones_project ON milestones(project_id);
 
@@ -69,8 +69,8 @@ CREATE TABLE tasks (
   status TEXT NOT NULL DEFAULT 'backlog',
   assignee TEXT,
   position INTEGER NOT NULL,
-  created_at TEXT NOT NULL,
-  done_at TEXT
+  created_at INTEGER NOT NULL,
+  done_at INTEGER
 );
 CREATE INDEX idx_tasks_project ON tasks(project_id);
 
@@ -134,7 +134,7 @@ CREATE TABLE task_deps (
 - `TasksChanged { project_id }`.
 
 ### Dashboard
-- `DashboardService` recibe `Arc<dyn TaskRepo>` y añade `task_progress: Vec<ProjectProgress { project_id, done, counted }>` al DTO `Dashboard`.
+- `DashboardService` recibe `Arc<dyn TaskRepo>` y añade `progress: Progress` a cada `ProjectSummary` (`counted = 0` si el proyecto no tiene tareas).
 - No depende del rango de 7/30/90 días, porque es el estado actual.
 
 ### App (`app/src-tauri`)
@@ -155,9 +155,10 @@ CREATE TABLE task_deps (
 - **`ProjectView.tsx`:** dos pestañas, **Tareas | Métricas**, debajo del encabezado. La pestaña elegida se recuerda en `prefs.ts`. Métricas es el `MetricsPanel` actual.
 - **`components/tasks/TasksPanel.tsx`:**
   - Consulta `["tasks", projectId]`.
-  - La cabecera tiene la barra de avance del proyecto, **+ Hito**, **+ Tarea** y la casilla "Ocultar terminadas". Esa casilla oculta las tareas `done` y `wontfix` y se recuerda en `prefs.ts`.
+  - La cabecera tiene la barra de avance del proyecto, **+ Hito** y la casilla "Ocultar terminadas". Esa casilla oculta las tareas `done` y `wontfix` y se recuerda en `prefs.ts`.
 - **`MilestoneGroup.tsx`:**
   - La cabecera muestra el título, la fecha límite, la etiqueta "vencido" en rojo cuando corresponde y la barra de avance del hito.
+  - Al final de cada grupo (también en "Sin hito") hay un campo "Nueva tarea…": con Enter se crea la tarea en ese grupo.
   - Las acciones son Editar (formulario en línea con título y `<input type="date">` que se puede dejar vacío) y Borrar.
   - Al borrar, la confirmación dice "Sus N tareas pasarán a Sin hito".
 - **`TaskRow.tsx`:**
