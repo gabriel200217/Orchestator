@@ -17,7 +17,7 @@ use orchestator_git::GitCli;
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
     Db, SqliteActivityRepo, SqliteProjectRepo, SqliteSessionPendingRepo, SqliteSessionRepo,
-    SqliteToolCallRepo, SqliteUsageRepo,
+    SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
 };
 
 pub const IDLE_MINUTES: i64 = 5;
@@ -44,6 +44,7 @@ impl AppState {
         let tool_repo = Arc::new(SqliteToolCallRepo::new(db.clone()));
         let activity_repo = Arc::new(SqliteActivityRepo::new(db.clone()));
         let pending_repo = Arc::new(SqliteSessionPendingRepo::new(db.clone()));
+        let task_repo = Arc::new(SqliteTaskRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
@@ -90,7 +91,11 @@ impl AppState {
         });
 
         Ok(Self {
-            dashboard: DashboardService::new(project_repo.clone(), activity_repo),
+            dashboard: DashboardService::new(
+                project_repo.clone(),
+                activity_repo,
+                task_repo.clone(),
+            ),
             projects: ProjectService::new(project_repo, clock),
             sessions,
             agents,

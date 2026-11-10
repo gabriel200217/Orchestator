@@ -5,9 +5,10 @@ use chrono::{DateTime, Days, NaiveDate, TimeZone, Utc};
 
 use crate::domain::periods::{local_midnight, month_start_date, week_start_date};
 use crate::domain::{
-    Dashboard, DayBucket, PeriodTotals, ProjectId, ProjectSummary, TimeTotals, split_by_day,
+    Dashboard, DayBucket, PeriodTotals, Progress, ProjectId, ProjectSummary, TimeTotals,
+    split_by_day,
 };
-use crate::ports::{ActivityRepo, ProjectRepo};
+use crate::ports::{ActivityRepo, ProjectRepo, TaskRepo};
 use crate::{CoreError, CoreResult};
 
 pub const DASHBOARD_RANGES: [u32; 3] = [7, 30, 90];
@@ -18,11 +19,20 @@ type Cells = HashMap<(ProjectId, NaiveDate), PeriodTotals>;
 pub struct DashboardService {
     projects: Arc<dyn ProjectRepo>,
     activity: Arc<dyn ActivityRepo>,
+    tasks: Arc<dyn TaskRepo>,
 }
 
 impl DashboardService {
-    pub fn new(projects: Arc<dyn ProjectRepo>, activity: Arc<dyn ActivityRepo>) -> Self {
-        Self { projects, activity }
+    pub fn new(
+        projects: Arc<dyn ProjectRepo>,
+        activity: Arc<dyn ActivityRepo>,
+        tasks: Arc<dyn TaskRepo>,
+    ) -> Self {
+        Self {
+            projects,
+            activity,
+            tasks,
+        }
     }
 
     pub fn build<Tz: TimeZone>(&self, now: &DateTime<Tz>, days: u32) -> CoreResult<Dashboard> {
@@ -37,6 +47,8 @@ impl DashboardService {
         let month = month_start_date(today);
         let cells = self.collect(now, from.min(week).min(month))?;
 
+        let progress: HashMap<ProjectId, Progress> =
+            self.tasks.progress_by_project()?.into_iter().collect();
         let mut projects = Vec::new();
         let mut t_today = PeriodTotals::default();
         let mut t_week = PeriodTotals::default();
@@ -53,6 +65,7 @@ impl DashboardService {
                 today: sum_since(&cells, &p.id, today),
                 week: sum_since(&cells, &p.id, week),
                 month: sum_since(&cells, &p.id, month),
+                progress: progress.get(&p.id).copied().unwrap_or_default(),
             };
             t_today.add(&summary.today);
             t_week.add(&summary.week);
@@ -158,9 +171,9 @@ fn sum_since(cells: &Cells, project_id: &ProjectId, start: NaiveDate) -> PeriodT
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{NewProject, Project};
-    use crate::ports::{ActiveSpan, SessionSpan, UsagePoint};
-    use crate::testing::{FakeActivityRepo, InMemoryProjectRepo};
+    use crate::domain::{NewProject, NewTask, Progress, Project, Task, TaskStatus};
+    use crate::ports::{ActiveSpan, SessionSpan, TaskRepo, UsagePoint};
+    use crate::testing::{FakeActivityRepo, InMemoryProjectRepo, InMemoryTaskStore};
     use chrono::FixedOffset;
 
     fn tz() -> FixedOffset {
@@ -184,15 +197,18 @@ mod tests {
         svc: DashboardService,
         projects: Arc<InMemoryProjectRepo>,
         activity: Arc<FakeActivityRepo>,
+        tasks: Arc<InMemoryTaskStore>,
     }
 
     fn fx() -> Fx {
         let projects = Arc::new(InMemoryProjectRepo::default());
         let activity = Arc::new(FakeActivityRepo::default());
+        let tasks = Arc::new(InMemoryTaskStore::default());
         Fx {
-            svc: DashboardService::new(projects.clone(), activity.clone()),
+            svc: DashboardService::new(projects.clone(), activity.clone(), tasks.clone()),
             projects,
             activity,
+            tasks,
         }
     }
 
@@ -364,5 +380,47 @@ mod tests {
                 sessions: 1
             }
         );
+    }
+
+    #[test]
+    fn summary_includes_task_progress() {
+        let f = fx();
+        let p = f.project("Con tareas", false);
+        let q = f.project("Sin tareas", false);
+        let now_utc = now().with_timezone(&Utc);
+        for (i, st) in [TaskStatus::Done, TaskStatus::Ready, TaskStatus::WontFix]
+            .into_iter()
+            .enumerate()
+        {
+            let mut t = Task::create(
+                NewTask {
+                    project_id: p,
+                    milestone_id: None,
+                    title: format!("t{i}"),
+                    body: String::new(),
+                },
+                i as i64,
+                now_utc,
+            )
+            .unwrap();
+            t.status = st;
+            TaskRepo::insert(f.tasks.as_ref(), &t).unwrap();
+        }
+        let dash = f.svc.build(&now(), 7).unwrap();
+        let by = |id| {
+            dash.projects
+                .iter()
+                .find(|s| s.project_id == id)
+                .unwrap()
+                .progress
+        };
+        assert_eq!(
+            by(p),
+            Progress {
+                done: 1,
+                counted: 2
+            }
+        );
+        assert_eq!(by(q), Progress::default());
     }
 }

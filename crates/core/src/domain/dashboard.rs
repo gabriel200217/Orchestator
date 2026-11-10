@@ -1,8 +1,8 @@
 use chrono::{DateTime, Days, NaiveDate, TimeZone, Utc};
 use serde::Serialize;
 
-use crate::domain::ProjectId;
 use crate::domain::periods::local_midnight;
+use crate::domain::{Progress, ProjectId};
 
 /// Actividad de un proyecto en un día local. Solo se emiten días con algo.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -42,6 +42,8 @@ pub struct ProjectSummary {
     pub today: PeriodTotals,
     pub week: PeriodTotals,
     pub month: PeriodTotals,
+    /// Avance de tareas (estado actual, no depende del rango). `counted = 0`: sin tareas.
+    pub progress: Progress,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
