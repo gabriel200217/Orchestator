@@ -10,12 +10,12 @@ Estado al 2026-11-10:
   se guardan las herramientas usadas (nunca su `input`), con tabla ▸ en el historial y sección
   "Herramientas" en el dashboard. Spec y plan en `docs/superpowers/specs|plans/2026-11-09-orchestator-plan4-tool-calls*`.
   En `origin/master` (`3cd9816`).
-- Plan 5 (actividad de git): mergeado en `master` el 2026-11-09, sin push. Crate `adapter-git`
+- Plan 5 (actividad de git): mergeado en `master` el 2026-11-09; en `origin/master` desde el 2026-11-10. Crate `adapter-git`
   (CLI de git), `GitService` con fotos de cambios sin commit al inicio y al cierre de cada sesión
   (tabla `session_pending`, migración 006), columna Git en el historial, bloque Git del proyecto
   y sección Git del dashboard, con desglose por autor. Spec y plan en
   `docs/superpowers/specs|plans/2026-11-09-orchestator-plan5-git-activity*`. Verificado a mano.
-- Plan 6 (tareas e hitos): terminado el 2026-11-10 en la rama `plan6-tasks`, pendiente de merge.
+- Plan 6 (tareas e hitos): mergeado en `master` y `origin/master` el 2026-11-10 (`57f12a1`).
   Hitos con fecha límite y "vencido", tareas con estados tipo `triage`, asignado (agente/humano),
   dependencias sin ciclos (`task_deps`), regla de bloqueo, orden ↑/↓, avance
   `done / (total − wontfix)` por hito y proyecto (migración 007), pestaña Tareas en la vista de
@@ -24,7 +24,7 @@ Estado al 2026-11-10:
 
 ## 0. Retomar aquí
 
-1. Mergear `plan6-tasks` en `master` y hacer push cuando el usuario lo pida.
+1. Planes 1–6 en `origin/master`. Push solo cuando el usuario lo pida.
 2. Empezar el plan 7: terminales agrupadas por proyecto (sección 3), con
    `superpowers:brainstorming` → spec → plan.
 3. Orden decidido el 2026-11-10: plan 6 (hecho) → 7 (terminales por proyecto) → 8 (pasos con
