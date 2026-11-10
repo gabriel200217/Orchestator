@@ -76,7 +76,7 @@ impl ProjectRepo for InMemoryProjectRepo {
 }
 
 /// Agente que devuelve siempre `program` sin tocar el sistema de archivos.
-/// Sus argumentos reflejan el `LaunchCtx`: `--session <id> [--resume <prev>]`.
+/// Sus argumentos reflejan el `LaunchCtx`: `--session <id> [--resume <prev>] [--prompt <p>]`.
 pub struct StaticAgent {
     pub id: String,
     pub program: String,
@@ -125,6 +125,9 @@ impl AgentAdapter for StaticAgent {
         let mut args = vec!["--session".to_string(), ctx.session_id.to_string()];
         if let Some(prev) = ctx.resume_from {
             args.extend(["--resume".to_string(), prev.to_string()]);
+        }
+        if let Some(prompt) = &ctx.initial_prompt {
+            args.extend(["--prompt".to_string(), prompt.clone()]);
         }
         Ok(CommandSpec {
             program: self.program.clone(),

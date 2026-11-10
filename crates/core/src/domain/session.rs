@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{ProjectId, SessionId};
+use crate::domain::{ProjectId, SessionId, StepId};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,6 +17,9 @@ pub struct Session {
     /// Sesión cuya conversación continúa esta (si se reabrió con "continuar").
     #[serde(default)]
     pub resumed_from: Option<SessionId>,
+    /// Paso del pipeline que lanzó la sesión, si lo hubo.
+    #[serde(default)]
+    pub step_id: Option<StepId>,
 }
 
 impl Session {
@@ -31,6 +34,7 @@ impl Session {
             active_secs: 0,
             exit_code: None,
             resumed_from: None,
+            step_id: None,
         }
     }
 }

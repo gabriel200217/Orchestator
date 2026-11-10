@@ -7,11 +7,13 @@ use crate::domain::{AgentUsage, Project, SessionId, ToolEvent};
 use crate::ports::CommandSpec;
 
 /// Datos de la sesión que se va a lanzar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchCtx {
     pub session_id: SessionId,
     /// Sesión cuya conversación se continúa (solo si `supports_resume`).
     pub resume_from: Option<SessionId>,
+    /// Prompt con el que arranca el agente (p. ej. `/to-spec`). No se usa al continuar.
+    pub initial_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

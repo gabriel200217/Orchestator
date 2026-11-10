@@ -3,10 +3,12 @@ use std::sync::Arc;
 use chrono::{DateTime, SubsecRound, Utc};
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
-    NewProject, Project, ProjectId, SessionId, StepStatus, instantiate_pipeline,
+    NewProject, Project, ProjectId, Session, SessionId, StepStatus, instantiate_pipeline,
 };
-use orchestator_core::ports::{ProjectRepo, StepRepo};
-use orchestator_sqlite::{Db, SqliteProjectRepo, SqliteStepRepo, latest_version};
+use orchestator_core::ports::{ProjectRepo, SessionRepo, StepRepo};
+use orchestator_sqlite::{
+    Db, SqliteProjectRepo, SqliteSessionRepo, SqliteStepRepo, latest_version,
+};
 
 /// Como `SystemClock`: SQLite guarda epoch ms.
 fn now() -> DateTime<Utc> {
@@ -100,4 +102,22 @@ fn reset_in_progress_moves_running_steps_to_review() {
     assert_eq!(repo.reset_in_progress(now()).unwrap(), vec![a]);
     assert_eq!(repo.get(&s.id).unwrap().unwrap().status, StepStatus::Review);
     assert!(repo.reset_in_progress(now()).unwrap().is_empty());
+}
+
+#[test]
+fn sessions_keep_the_step_that_launched_them() {
+    let (db, repo, pid) = setup();
+    let (steps, deps) = instantiate_pipeline(pid, false, now());
+    repo.insert_pipeline(&steps, &deps).unwrap();
+    let sessions = SqliteSessionRepo::new(db);
+    let mut s = Session::start(pid, "claude-code".into(), now());
+    s.step_id = Some(steps[2].id);
+    sessions.insert(&s).unwrap();
+    let plain = Session::start(pid, "shell".into(), now());
+    sessions.insert(&plain).unwrap();
+    assert_eq!(
+        sessions.find(&s.id).unwrap().unwrap().step_id,
+        Some(steps[2].id)
+    );
+    assert_eq!(sessions.find(&plain.id).unwrap().unwrap().step_id, None);
 }
