@@ -26,17 +26,16 @@ export function TasksPanel({ projectId }: { projectId: string }) {
         <strong>Avance</strong>
         <ProgressBar progress={data.progress} />
         <span className="spacer" />
-        <label className="row">
-          <input
-            type="checkbox"
-            checked={hide}
-            onChange={(e) => {
-              setHide(e.target.checked);
-              savePref(HIDE_KEY, e.target.checked ? "1" : "0");
-            }}
-          />
+        <button
+          className={hide ? "toggle active" : "toggle"}
+          aria-pressed={hide}
+          onClick={() => {
+            setHide(!hide);
+            savePref(HIDE_KEY, hide ? "0" : "1");
+          }}
+        >
           Ocultar terminadas
-        </label>
+        </button>
         <button onClick={() => setAdding(true)}>+ Hito</button>
       </header>
       {adding && (
