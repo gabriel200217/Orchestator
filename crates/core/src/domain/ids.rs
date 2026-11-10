@@ -43,3 +43,6 @@ macro_rules! id_type {
 
 id_type!(ProjectId);
 id_type!(SessionId);
+
+id_type!(MilestoneId);
+id_type!(TaskId);
