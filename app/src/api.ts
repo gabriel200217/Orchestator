@@ -4,12 +4,21 @@ import type {
   AgentInfo,
   Dashboard,
   GitReport,
+  Milestone,
+  MilestonePatch,
+  NewMilestone,
+  NewTask,
   NewProject,
   Project,
   ProjectDto,
+  ProjectTasks,
   Session,
   SessionGit,
   SessionRow,
+  Task,
+  TaskPatch,
+  TaskStatus,
+  TasksEvent,
   TermEvent,
   TimeSummary,
   ToolStats,
@@ -19,6 +28,7 @@ import type {
 } from "./types";
 
 export const USAGE_EVENT = "usage://recorded";
+export const TASKS_EVENT = "tasks://changed";
 
 export const api = {
   listProjects: (includeArchived = false) => invoke<ProjectDto[]>("project_list", { includeArchived }),
@@ -46,8 +56,23 @@ export const api = {
   toolStats: (days: number, projectId: string | null) => invoke<ToolStats[]>("tool_stats", { days, projectId }),
   sessionGit: (projectId: string) => invoke<SessionGit[]>("session_git", { projectId }),
   gitStats: (days: number, projectId: string | null) => invoke<GitReport>("git_stats", { days, projectId }),
+  projectTasks: (projectId: string) => invoke<ProjectTasks>("project_tasks", { projectId }),
+  createMilestone: (input: NewMilestone) => invoke<Milestone>("milestone_create", { input }),
+  updateMilestone: (patch: MilestonePatch) => invoke<Milestone>("milestone_update", { patch }),
+  deleteMilestone: (id: string) => invoke<void>("milestone_delete", { id }),
+  createTask: (input: NewTask) => invoke<Task>("task_create", { input }),
+  updateTask: (patch: TaskPatch) => invoke<Task>("task_update", { patch }),
+  moveTask: (id: string, direction: "up" | "down") => invoke<void>("task_move", { id, direction }),
+  setTaskStatus: (id: string, status: TaskStatus) => invoke<Task>("task_set_status", { id, status }),
+  deleteTask: (id: string) => invoke<void>("task_delete", { id }),
+  addDep: (taskId: string, blockedBy: string) => invoke<void>("task_dep_add", { taskId, blockedBy }),
+  removeDep: (taskId: string, blockedBy: string) => invoke<void>("task_dep_remove", { taskId, blockedBy }),
 };
 
 export function onUsage(handler: (e: UsageEvent) => void): Promise<UnlistenFn> {
   return listen<UsageEvent>(USAGE_EVENT, (event) => handler(event.payload));
+}
+
+export function onTasksChanged(handler: (e: TasksEvent) => void): Promise<UnlistenFn> {
+  return listen<TasksEvent>(TASKS_EVENT, (event) => handler(event.payload));
 }

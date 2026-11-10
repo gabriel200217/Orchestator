@@ -84,6 +84,7 @@ export interface ProjectSummary {
   today: PeriodTotals;
   week: PeriodTotals;
   month: PeriodTotals;
+  progress: Progress;
 }
 export interface Dashboard {
   from: string;
@@ -139,4 +140,68 @@ export interface GitReport {
   byAuthor: GitStats[];
   withoutRepo: number;
   errors: ProjectGitError[];
+}
+export type TaskStatus = "backlog" | "needs_info" | "ready" | "in_progress" | "review" | "done" | "wontfix";
+export type Assignee = "agent" | "human";
+export interface Progress {
+  done: number;
+  counted: number;
+}
+export interface Milestone {
+  id: string;
+  projectId: string;
+  title: string;
+  due: string | null; // "YYYY-MM-DD"
+  createdAt: string;
+}
+export interface MilestoneView extends Milestone {
+  progress: Progress;
+  overdue: boolean;
+}
+export interface Task {
+  id: string;
+  projectId: string;
+  milestoneId: string | null;
+  title: string;
+  body: string;
+  status: TaskStatus;
+  assignee: Assignee | null;
+  position: number;
+  createdAt: string;
+  doneAt: string | null;
+}
+export interface TaskView extends Task {
+  dependsOn: string[];
+  blockedBy: string[];
+}
+export interface ProjectTasks {
+  milestones: MilestoneView[];
+  tasks: TaskView[];
+  progress: Progress;
+}
+export interface NewTask {
+  projectId: string;
+  milestoneId: string | null;
+  title: string;
+  body: string;
+}
+export interface TaskPatch {
+  id: string;
+  title: string;
+  body: string;
+  milestoneId: string | null;
+  assignee: Assignee | null;
+}
+export interface NewMilestone {
+  projectId: string;
+  title: string;
+  due: string | null;
+}
+export interface MilestonePatch {
+  id: string;
+  title: string;
+  due: string | null;
+}
+export interface TasksEvent {
+  projectId: string;
 }
