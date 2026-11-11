@@ -27,8 +27,8 @@ Estado al 2026-11-10:
   el sidebar muestra "● N" terminales vivas; archivar pide confirmación y cierra las terminales
   del proyecto. Solo frontend (`app/src/terminals.ts`). Spec y plan en
   `docs/superpowers/specs|plans/2026-11-10-orchestator-plan7-project-terminals*`. Verificado a mano.
-- Plan 8a (pipeline de pasos con mattpocock/skills): en la rama `plan8a-steps` el 2026-11-10,
-  sin mergear. Plantilla de 9 pasos por proyecto en cadena (setup → grill → research → spec →
+- Plan 8a (pipeline de pasos con mattpocock/skills): mergeado en `master` y `origin/master` el
+  2026-11-10 (`5e22a2d`). Plantilla de 9 pasos por proyecto en cadena (setup → grill → research → spec →
   tickets → implement → code_review → pr → verify), estados `pending`/`in_progress`/`review`/
   `done`/`skipped`, bloqueo por dependencias (`step_deps`, migración 008, `sessions.step_id`),
   lanzamiento de Claude Code con prompt inicial (`LaunchCtx.initial_prompt`), el paso pasa a
@@ -39,8 +39,7 @@ Estado al 2026-11-10:
 
 ## 0. Retomar aquí
 
-1. Planes 1–7 en `origin/master`; plan 8a en la rama `plan8a-steps` (spec y plan del 8a en
-   `master`, sin push). Merge y push solo cuando el usuario lo pida.
+1. Planes 1–8a en `origin/master`. Merge y push solo cuando el usuario lo pida.
 2. Siguiente: plan 8b, importar los tickets de `to-tickets` como tareas (sección 3), con
    `superpowers:brainstorming` → spec → plan.
 3. Orden decidido el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8a (hecho) → 8b (importar
