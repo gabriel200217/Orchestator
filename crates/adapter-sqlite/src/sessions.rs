@@ -9,7 +9,7 @@ use crate::activity::COUNTED;
 use crate::db::{Db, conv_err, storage};
 use crate::time::{from_ms, to_ms};
 
-pub(crate) const COLS: &str = "id, project_id, agent_id, started_at, ended_at, total_secs, active_secs, exit_code, resumed_from";
+pub(crate) const COLS: &str = "id, project_id, agent_id, started_at, ended_at, total_secs, active_secs, exit_code, resumed_from, step_id";
 
 pub struct SqliteSessionRepo {
     db: Arc<Db>,
@@ -26,6 +26,7 @@ pub(crate) fn row_to_session(r: &Row<'_>) -> rusqlite::Result<Session> {
     let project_id: String = r.get(1)?;
     let ended: Option<i64> = r.get(4)?;
     let resumed: Option<String> = r.get(8)?;
+    let step: Option<String> = r.get(9)?;
     Ok(Session {
         id: id.parse().map_err(|e| conv_err(0, e))?,
         project_id: project_id.parse().map_err(|e| conv_err(1, e))?,
@@ -38,6 +39,9 @@ pub(crate) fn row_to_session(r: &Row<'_>) -> rusqlite::Result<Session> {
         resumed_from: resumed
             .map(|s| s.parse().map_err(|e| conv_err(8, e)))
             .transpose()?,
+        step_id: step
+            .map(|s| s.parse().map_err(|e| conv_err(9, e)))
+            .transpose()?,
     })
 }
 
@@ -47,7 +51,7 @@ impl SessionRepo for SqliteSessionRepo {
             .conn()
             .execute(
                 &format!(
-                    "INSERT INTO sessions ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+                    "INSERT INTO sessions ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
                 ),
                 params![
                     s.id.to_string(),
@@ -58,7 +62,8 @@ impl SessionRepo for SqliteSessionRepo {
                     s.total_secs,
                     s.active_secs,
                     s.exit_code,
-                    s.resumed_from.map(|id| id.to_string())
+                    s.resumed_from.map(|id| id.to_string()),
+                    s.step_id.map(|id| id.to_string())
                 ],
             )
             .map_err(storage)?;

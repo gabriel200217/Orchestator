@@ -4,6 +4,7 @@ import type {
   AgentInfo,
   Dashboard,
   GitReport,
+  LaunchPlan,
   Milestone,
   MilestonePatch,
   NewMilestone,
@@ -11,10 +12,14 @@ import type {
   NewProject,
   Project,
   ProjectDto,
+  ProjectPipeline,
   ProjectTasks,
   Session,
   SessionGit,
   SessionRow,
+  SkillsStatus,
+  Step,
+  StepsEvent,
   Task,
   TaskPatch,
   TaskStatus,
@@ -29,6 +34,7 @@ import type {
 
 export const USAGE_EVENT = "usage://recorded";
 export const TASKS_EVENT = "tasks://changed";
+export const STEPS_EVENT = "steps://changed";
 
 export const api = {
   listProjects: (includeArchived = false) => invoke<ProjectDto[]>("project_list", { includeArchived }),
@@ -40,10 +46,12 @@ export const api = {
     projectId: string,
     agentId: string | null,
     resumeFrom: string | null,
+    prompt: string | null,
+    stepId: string | null,
     cols: number,
     rows: number,
     onEvent: Channel<TermEvent>,
-  ) => invoke<Session>("session_start", { projectId, agentId, resumeFrom, cols, rows, onEvent }),
+  ) => invoke<Session>("session_start", { projectId, agentId, resumeFrom, prompt, stepId, cols, rows, onEvent }),
   writeSession: (id: string, data: string) => invoke<void>("session_write", { id, data }),
   resizeSession: (id: string, cols: number, rows: number) => invoke<void>("session_resize", { id, cols, rows }),
   closeSession: (id: string) => invoke<Session>("session_close", { id }),
@@ -67,6 +75,14 @@ export const api = {
   deleteTask: (id: string) => invoke<void>("task_delete", { id }),
   addDep: (taskId: string, blockedBy: string) => invoke<void>("task_dep_add", { taskId, blockedBy }),
   removeDep: (taskId: string, blockedBy: string) => invoke<void>("task_dep_remove", { taskId, blockedBy }),
+  stepsPipeline: (projectId: string) => invoke<ProjectPipeline>("steps_pipeline", { projectId }),
+  createDefaultPipeline: (projectId: string) => invoke<ProjectPipeline>("steps_create_default", { projectId }),
+  prepareLaunch: (id: string) => invoke<LaunchPlan>("step_prepare_launch", { id }),
+  setStepPrompt: (id: string, prompt: string) => invoke<Step>("step_set_prompt", { id, prompt }),
+  markStepDone: (id: string) => invoke<Step>("step_mark_done", { id }),
+  skipStep: (id: string) => invoke<Step>("step_skip", { id }),
+  unskipStep: (id: string) => invoke<Step>("step_unskip", { id }),
+  skillsStatus: (projectId: string) => invoke<SkillsStatus>("skills_status", { projectId }),
 };
 
 export function onUsage(handler: (e: UsageEvent) => void): Promise<UnlistenFn> {
@@ -75,4 +91,8 @@ export function onUsage(handler: (e: UsageEvent) => void): Promise<UnlistenFn> {
 
 export function onTasksChanged(handler: (e: TasksEvent) => void): Promise<UnlistenFn> {
   return listen<TasksEvent>(TASKS_EVENT, (event) => handler(event.payload));
+}
+
+export function onStepsChanged(handler: (e: StepsEvent) => void): Promise<UnlistenFn> {
+  return listen<StepsEvent>(STEPS_EVENT, (event) => handler(event.payload));
 }

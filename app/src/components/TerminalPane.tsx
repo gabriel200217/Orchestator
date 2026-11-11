@@ -15,6 +15,12 @@ export interface TerminalTab {
   supportsResume: boolean;
   sessionId: string | null;
   resumeFrom: string | null;
+  /** Prompt inicial del agente (pasos del pipeline). */
+  prompt: string | null;
+  /** Paso del pipeline que lanzó la pestaña. */
+  stepId: string | null;
+  /** Texto que se escribe en la terminal en cuanto arranca (instalación de skills). */
+  initialInput: string | null;
 }
 
 interface Props {
@@ -63,8 +69,9 @@ export function TerminalPane({ tab, active, onStarted, onExit }: Props) {
       }
     };
 
+    if (tab.initialInput) pending.push(tab.initialInput);
     api
-      .startSession(tab.projectId, tab.agentId, tab.resumeFrom, term.cols, term.rows, channel)
+      .startSession(tab.projectId, tab.agentId, tab.resumeFrom, tab.prompt, tab.stepId, term.cols, term.rows, channel)
       .then((s) => {
         if (disposed) {
           api.closeSession(s.id).catch(() => {});

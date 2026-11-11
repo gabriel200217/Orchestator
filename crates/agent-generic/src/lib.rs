@@ -70,6 +70,7 @@ mod tests {
         LaunchCtx {
             session_id: SessionId::new(),
             resume_from: None,
+            initial_prompt: None,
         }
     }
 

@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter};
 
 pub const USAGE_EVENT: &str = "usage://recorded";
 pub const TASKS_EVENT: &str = "tasks://changed";
+pub const STEPS_EVENT: &str = "steps://changed";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,8 +58,23 @@ pub fn tasks_event(event: &DomainEvent) -> Option<TasksEvent> {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepsEvent {
+    pub project_id: ProjectId,
+}
+
+pub fn steps_event(event: &DomainEvent) -> Option<StepsEvent> {
+    match event {
+        DomainEvent::StepsChanged { project_id } => Some(StepsEvent {
+            project_id: *project_id,
+        }),
+        _ => None,
+    }
+}
+
 /// Reenvía `UsageRecorded`, `ToolsRecorded` y `GitRecorded` como `usage://recorded`,
-/// y `TasksChanged` como `tasks://changed`, a la UI.
+/// `TasksChanged` como `tasks://changed` y `StepsChanged` como `steps://changed`, a la UI.
 pub fn forward(bus: &EventBus, app: AppHandle) {
     bus.subscribe(move |event| {
         if let Some(payload) = usage_event(event)
@@ -70,6 +86,11 @@ pub fn forward(bus: &EventBus, app: AppHandle) {
             && let Err(e) = app.emit(TASKS_EVENT, payload)
         {
             eprintln!("no se pudo emitir {TASKS_EVENT}: {e}");
+        }
+        if let Some(payload) = steps_event(event)
+            && let Err(e) = app.emit(STEPS_EVENT, payload)
+        {
+            eprintln!("no se pudo emitir {STEPS_EVENT}: {e}");
         }
     });
 }
@@ -126,5 +147,17 @@ mod tests {
             project_id: pid,
         };
         assert!(tasks_event(&done).is_none());
+    }
+
+    #[test]
+    fn steps_changed_is_forwarded_on_its_own_channel() {
+        let pid = ProjectId::new();
+        let ev = DomainEvent::StepsChanged { project_id: pid };
+        assert!(usage_event(&ev).is_none() && tasks_event(&ev).is_none());
+        let payload = steps_event(&ev).unwrap();
+        assert_eq!(payload.project_id, pid);
+        let json = serde_json::to_value(&payload).unwrap();
+        assert!(json.get("projectId").is_some());
+        assert!(steps_event(&DomainEvent::TasksChanged { project_id: pid }).is_none());
     }
 }

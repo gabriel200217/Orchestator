@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::domain::{ActivitySegment, ProjectId, Session, SessionId};
+use crate::domain::{ActivitySegment, ProjectId, Session, SessionId, StepId};
 use crate::events::{DomainEvent, EventBus};
 use crate::ports::{
     Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, SessionRepo,
@@ -22,6 +22,17 @@ pub struct SessionDeps {
     pub idle: Duration,
     pub telemetry: Arc<TelemetryService>,
     pub events: Arc<EventBus>,
+}
+
+/// Opciones de lanzamiento de una sesión.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LaunchOptions {
+    /// Sesión cuya conversación se continúa.
+    pub resume_from: Option<SessionId>,
+    /// Prompt inicial; se ignora si se continúa una conversación o está en blanco.
+    pub prompt: Option<String>,
+    /// Paso del pipeline que lanza la sesión.
+    pub step_id: Option<StepId>,
 }
 
 struct LiveSession {
@@ -92,6 +103,22 @@ impl SessionService {
         size: PtySize,
         sink: Arc<dyn OutputSink>,
     ) -> CoreResult<Session> {
+        let opts = LaunchOptions {
+            resume_from,
+            ..Default::default()
+        };
+        self.start_with(project_id, agent_id, opts, size, sink)
+    }
+
+    pub fn start_with(
+        self: &Arc<Self>,
+        project_id: &ProjectId,
+        agent_id: Option<&str>,
+        opts: LaunchOptions,
+        size: PtySize,
+        sink: Arc<dyn OutputSink>,
+    ) -> CoreResult<Session> {
+        let resume_from = opts.resume_from;
         let project = self
             .deps
             .projects
@@ -123,11 +150,17 @@ impl SessionService {
         let now = self.deps.clock.now();
         let mut session = Session::start(project.id, agent.id().to_string(), now);
         session.resumed_from = resume_from;
+        session.step_id = opts.step_id;
         let spec = agent.command(
             &project,
             &LaunchCtx {
                 session_id: session.id,
                 resume_from,
+                initial_prompt: if resume_from.is_some() {
+                    None
+                } else {
+                    opts.prompt.filter(|p| !p.trim().is_empty())
+                },
             },
         )?;
         let telemetry = agent.telemetry(&TelemetryCtx {
@@ -879,5 +912,72 @@ mod tests {
         );
         assert!(matches!(r, Err(CoreError::Validation(_))));
         assert_eq!(f.pty.count(), 0);
+    }
+
+    #[test]
+    fn start_with_prompt_and_step_saves_the_step_and_passes_the_prompt() {
+        let f = fx();
+        let step = StepId::new();
+        let s = f
+            .svc
+            .start_with(
+                &f.project.id,
+                None,
+                LaunchOptions {
+                    prompt: Some("/to-spec".into()),
+                    step_id: Some(step),
+                    ..Default::default()
+                },
+                SIZE,
+                f.sink.clone(),
+            )
+            .unwrap();
+        assert_eq!(s.step_id, Some(step));
+        assert_eq!(f.repo.get(&s.id).unwrap().step_id, Some(step));
+        let args = f.pty.last().spec.args;
+        assert_eq!(
+            args[args.len() - 2..],
+            ["--prompt".to_string(), "/to-spec".into()]
+        );
+        assert!(
+            f.log
+                .events()
+                .iter()
+                .any(|e| matches!(e, DomainEvent::SessionStarted(x) if x.step_id == Some(step)))
+        );
+    }
+
+    #[test]
+    fn resuming_or_blank_prompt_does_not_send_a_prompt() {
+        let f = fx();
+        let first = start(&f);
+        f.svc.close(&first.id).unwrap();
+        f.svc
+            .start_with(
+                &f.project.id,
+                None,
+                LaunchOptions {
+                    resume_from: Some(first.id),
+                    prompt: Some("/to-spec".into()),
+                    step_id: None,
+                },
+                SIZE,
+                f.sink.clone(),
+            )
+            .unwrap();
+        assert!(!f.pty.last().spec.args.contains(&"--prompt".to_string()));
+        f.svc
+            .start_with(
+                &f.project.id,
+                None,
+                LaunchOptions {
+                    prompt: Some("   ".into()),
+                    ..Default::default()
+                },
+                SIZE,
+                f.sink.clone(),
+            )
+            .unwrap();
+        assert!(!f.pty.last().spec.args.contains(&"--prompt".to_string()));
     }
 }

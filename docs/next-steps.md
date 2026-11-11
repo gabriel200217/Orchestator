@@ -27,14 +27,24 @@ Estado al 2026-11-10:
   el sidebar muestra "● N" terminales vivas; archivar pide confirmación y cierra las terminales
   del proyecto. Solo frontend (`app/src/terminals.ts`). Spec y plan en
   `docs/superpowers/specs|plans/2026-11-10-orchestator-plan7-project-terminals*`. Verificado a mano.
+- Plan 8a (pipeline de pasos con mattpocock/skills): en la rama `plan8a-steps` el 2026-11-10,
+  sin mergear. Plantilla de 9 pasos por proyecto en cadena (setup → grill → research → spec →
+  tickets → implement → code_review → pr → verify), estados `pending`/`in_progress`/`review`/
+  `done`/`skipped`, bloqueo por dependencias (`step_deps`, migración 008, `sessions.step_id`),
+  lanzamiento de Claude Code con prompt inicial (`LaunchCtx.initial_prompt`), el paso pasa a
+  "Por revisar" al cerrar la sesión y el usuario lo marca Hecho. Detecta el plugin
+  `mattpocock-skills` y el setup del repo (`docs/agents/issue-tracker.md`) y ofrece instalarlo
+  en una Shell. Subpestaña Pipeline en la vista de proyecto. Spec y plan en
+  `docs/superpowers/specs|plans/2026-11-10-orchestator-plan8a-pipeline-steps*`. Verificado a mano.
 
 ## 0. Retomar aquí
 
-1. Planes 1–7 en `origin/master`. Push solo cuando el usuario lo pida.
-2. Empezar el plan 8: pasos especializados con mattpocock/skills (sección 3), con
+1. Planes 1–7 en `origin/master`; plan 8a en la rama `plan8a-steps` (spec y plan del 8a en
+   `master`, sin push). Merge y push solo cuando el usuario lo pida.
+2. Siguiente: plan 8b, importar los tickets de `to-tickets` como tareas (sección 3), con
    `superpowers:brainstorming` → spec → plan.
-3. Orden decidido el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8 (pasos con
-   mattpocock/skills) → 9 (kanban) → más agentes → Software factory (secciones 2–4).
+3. Orden decidido el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8a (hecho) → 8b (importar
+   tickets) → 9 (kanban) → más agentes → Software factory (secciones 2–4).
 
 ### Errores corregidos durante el plan 4
 - E1: "Continuar conversación" fallaba con "not found" tras una sesión continuada y cerrada sin
@@ -95,6 +105,20 @@ Pruebas del plan 7 (verificadas el 2026-11-10):
     aceptar no deja `node.exe`/`claude.exe` de esa sesión.
 27. La consola no muestra errores.
 
+Pruebas del plan 8a (verificadas el 2026-11-10, subpestaña Pipeline, sin el plugin instalado):
+28. Sin el plugin sale el aviso; "Instalar" abre una Shell que ejecuta
+    `claude plugin install mattpocock-skills@claude-plugins-official`.
+29. "Crear pipeline" crea 9 pasos; solo el primero se puede lanzar y los demás muestran 🔒 con
+    el paso que los bloquea en el `title`.
+30. "Lanzar" abre la pestaña "Proyecto · Paso" con Claude Code y el prompt enviado; el paso pasa
+    a "En curso".
+31. Cerrar esa terminal deja el paso "Por revisar", con Hecho y Relanzar.
+32. "Hecho" termina el paso y desbloquea el siguiente.
+33. "Relanzar" abre otra sesión y el paso vuelve a "En curso".
+34. "Saltar" un paso pendiente lo salta y desbloquea el siguiente; "Recuperar" lo devuelve a pendiente.
+35. "Editar prompt" guarda el texto y es el que se envía al siguiente lanzamiento.
+36. Reiniciar la app con un paso "En curso": al volver, aparece "Por revisar".
+
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
 ## 2. Plan 6 (hecho): tareas e hitos con estados y dependencias
@@ -124,6 +148,10 @@ Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Bloc
 - Cambiar de proyecto no cierra sesiones: los `TerminalPane` siguen montados aunque estén ocultos.
 
 ### Plan 8: pasos especializados con mattpocock/skills
+**8a hecho** (pipeline, detección e instalación de skills, prompt inicial). Queda el **8b**:
+importar los tickets (último punto de esta lista). Idea acordada: el ticket se convierte en
+tarea, su línea `**Blocked by:**` en filas de `task_deps` y `**Status:** ready-for-agent` en
+`ready` con `assignee_kind = agent`.
 - Concepto nuevo, **Paso** (rol): agente + skill o prompt inicial + pasos de los que depende.
   Un paso solo se lanza cuando terminan sus dependencias.
 - Las skills de [mattpocock/skills](https://github.com/mattpocock/skills) se usan tal cual.
@@ -170,6 +198,7 @@ Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Bloc
 - Git: los archivos sin seguimiento no cuentan en "sin commit" hasta que se commitean.
 - Git: si la app se cae a mitad de sesión, esa sesión queda con "sin commit ?".
 - Tareas: con "Ocultar terminadas", ↑/↓ pueden intercambiar con una tarea oculta.
+- Pipeline: dos clics rápidos en Lanzar abren dos sesiones del mismo paso (cualquiera de las dos lo deja Por revisar).
 - En release no hay DevTools: si algún día se necesita depurar la CSP allí, activar la feature `devtools` de Tauri en un build de prueba.
 
 ## 6. Cómo retomar con Claude

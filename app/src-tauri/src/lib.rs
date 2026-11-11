@@ -104,6 +104,14 @@ pub fn run() {
             commands::task_delete,
             commands::task_dep_add,
             commands::task_dep_remove,
+            commands::skills_status,
+            commands::steps_pipeline,
+            commands::steps_create_default,
+            commands::step_prepare_launch,
+            commands::step_set_prompt,
+            commands::step_mark_done,
+            commands::step_skip,
+            commands::step_unskip,
         ])
         .build(tauri::generate_context!())
         .expect("error al construir Orchestator")

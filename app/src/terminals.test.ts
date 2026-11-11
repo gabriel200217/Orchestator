@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TerminalTab } from "./components/TerminalPane";
-import { activeFor, archivePrompt, liveCounts, liveTitle, visibleTabs, withoutProject } from "./terminals";
+import { activeFor, archivePrompt, liveCounts, liveTitle, newTab, reopenedTab, visibleTabs, withoutProject } from "./terminals";
 
 function tab(key: string, projectId: string, exited = false): TerminalTab {
   return {
@@ -12,6 +12,9 @@ function tab(key: string, projectId: string, exited = false): TerminalTab {
     supportsResume: true,
     sessionId: null,
     resumeFrom: null,
+    prompt: null,
+    stepId: null,
+    initialInput: null,
   };
 }
 
@@ -67,5 +70,47 @@ describe("textos", () => {
     expect(archivePrompt("Web", 0)).toBe("¿Archivar «Web»?");
     expect(archivePrompt("Web", 1)).toBe("¿Archivar «Web»? Se cerrará 1 terminal.");
     expect(archivePrompt("Web", 2)).toBe("¿Archivar «Web»? Se cerrarán 2 terminales.");
+  });
+});
+
+describe("newTab", () => {
+  const agent = { name: "Claude Code", supportsResume: true };
+  it("por defecto titula con proyecto y agente, sin prompt ni paso", () => {
+    expect(newTab("k", "P", "Web", agent, "claude-code")).toEqual({
+      key: "k",
+      projectId: "P",
+      agentId: "claude-code",
+      title: "Web · Claude Code",
+      exited: false,
+      supportsResume: true,
+      sessionId: null,
+      resumeFrom: null,
+      prompt: null,
+      stepId: null,
+      initialInput: null,
+    });
+  });
+  it("acepta título, prompt, paso y entrada inicial", () => {
+    const t = newTab("k", "P", "Web", undefined, "shell", {
+      title: "Web · Instalar skills",
+      initialInput: "claude plugin install x\r",
+    });
+    expect(t.title).toBe("Web · Instalar skills");
+    expect(t.initialInput).toBe("claude plugin install x\r");
+    expect(t.supportsResume).toBe(false);
+    const s = newTab("k", "P", "Web", agent, "claude-code", { prompt: "/to-spec", stepId: "s1" });
+    expect([s.prompt, s.stepId]).toEqual(["/to-spec", "s1"]);
+  });
+});
+
+describe("reopenedTab", () => {
+  const base = { ...tab("a1", "A", true), sessionId: "s-1", prompt: "/to-spec", stepId: "st", initialInput: "x\r" };
+  it("una conversación nueva conserva prompt y paso, pero no la entrada inicial", () => {
+    expect(reopenedTab(base, "n1", "new")).toMatchObject({
+      key: "n1", exited: false, sessionId: null, resumeFrom: null, prompt: "/to-spec", stepId: "st", initialInput: null,
+    });
+  });
+  it("continuar reanuda la sesión anterior", () => {
+    expect(reopenedTab(base, "n2", "continue")).toMatchObject({ key: "n2", resumeFrom: "s-1", stepId: "st" });
   });
 });

@@ -10,14 +10,14 @@ use orchestator_core::events::EventBus;
 use orchestator_core::ports::{Clock, SessionRepo, SystemClock};
 use orchestator_core::registry::AgentRegistry;
 use orchestator_core::services::{
-    DashboardService, GitDeps, GitService, ProjectService, SessionDeps, SessionService, TaskDeps,
-    TaskService, TelemetryService, ToolService,
+    DashboardService, GitDeps, GitService, ProjectService, SessionDeps, SessionService, StepDeps,
+    StepService, TaskDeps, TaskService, TelemetryService, ToolService,
 };
 use orchestator_git::GitCli;
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
     Db, SqliteActivityRepo, SqliteMilestoneRepo, SqliteProjectRepo, SqliteSessionPendingRepo,
-    SqliteSessionRepo, SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
+    SqliteSessionRepo, SqliteStepRepo, SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
 };
 
 pub const IDLE_MINUTES: i64 = 5;
@@ -34,6 +34,7 @@ pub struct AppState {
     pub tools: Arc<ToolService>,
     pub git: Arc<GitService>,
     pub tasks: TaskService,
+    pub steps: Arc<StepService>,
 }
 
 impl AppState {
@@ -47,6 +48,7 @@ impl AppState {
         let pending_repo = Arc::new(SqliteSessionPendingRepo::new(db.clone()));
         let task_repo = Arc::new(SqliteTaskRepo::new(db.clone()));
         let milestone_repo = Arc::new(SqliteMilestoneRepo::new(db.clone()));
+        let step_repo = Arc::new(SqliteStepRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
@@ -60,6 +62,15 @@ impl AppState {
             events: events.clone(),
         });
         git.subscribe(&events);
+        let steps = Arc::new(StepService::new(StepDeps {
+            projects: project_repo.clone(),
+            steps: step_repo,
+            clock: clock.clone(),
+            events: events.clone(),
+        }));
+        steps.subscribe(&events);
+        // `close_dangling` ya cerró las sesiones de la ejecución anterior.
+        steps.recover()?;
         let pricing = Arc::new(TomlPricing::load_or_create(&data_dir.join(PRICING_FILE)));
         let telemetry = Arc::new(TelemetryService::new(
             usage_repo,
@@ -112,6 +123,7 @@ impl AppState {
             events,
             tools,
             git,
+            steps,
         })
     }
 }
@@ -164,6 +176,16 @@ mod tests {
             .unwrap();
         assert!(tasks.tasks.is_empty() && tasks.milestones.is_empty());
         assert_eq!(dash.projects[0].progress.counted, 0);
+        assert!(state.steps.pipeline(&p.id).unwrap().steps.is_empty());
+        assert_eq!(
+            state
+                .steps
+                .create_default(&p.id, false)
+                .unwrap()
+                .steps
+                .len(),
+            9
+        );
         state.git.drain();
     }
 }

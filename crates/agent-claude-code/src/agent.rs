@@ -63,6 +63,9 @@ impl AgentAdapter for ClaudeCodeAgent {
             ]);
         }
         args.extend(["--session-id".to_string(), ctx.session_id.to_string()]);
+        if let Some(prompt) = &ctx.initial_prompt {
+            args.push(prompt.clone());
+        }
         Ok(CommandSpec {
             program: program.to_string_lossy().into_owned(),
             args,
@@ -138,6 +141,7 @@ mod tests {
         let ctx = LaunchCtx {
             session_id: SessionId::new(),
             resume_from: None,
+            initial_prompt: None,
         };
         let spec = agent(dir.path())
             .command(&project_at(dir.path().to_path_buf()), &ctx)
@@ -151,12 +155,34 @@ mod tests {
     }
 
     #[test]
+    fn the_initial_prompt_goes_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = LaunchCtx {
+            session_id: SessionId::new(),
+            resume_from: None,
+            initial_prompt: Some("/to-tickets".into()),
+        };
+        let spec = agent(dir.path())
+            .command(&project_at(dir.path().to_path_buf()), &ctx)
+            .unwrap();
+        assert_eq!(
+            spec.args,
+            vec![
+                "--session-id".to_string(),
+                ctx.session_id.to_string(),
+                "/to-tickets".into()
+            ]
+        );
+    }
+
+    #[test]
     fn continuing_forks_the_previous_conversation() {
         let dir = tempfile::tempdir().unwrap();
         let prev = SessionId::new();
         let ctx = LaunchCtx {
             session_id: SessionId::new(),
             resume_from: Some(prev),
+            initial_prompt: None,
         };
         let spec = agent(dir.path())
             .command(&project_at(dir.path().to_path_buf()), &ctx)
@@ -179,6 +205,7 @@ mod tests {
         let ctx = LaunchCtx {
             session_id: SessionId::new(),
             resume_from: None,
+            initial_prompt: None,
         };
         let no_bin = ClaudeCodeAgent::new(dir.path().to_path_buf())
             .with_program("definitely-not-claude-orch");

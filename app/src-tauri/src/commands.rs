@@ -1,14 +1,18 @@
 use std::sync::Arc;
 
 use chrono::Local;
+use orchestator_agent_claude_code::{
+    SkillsStatus, default_claude_home, skills_status as detect_skills,
+};
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
-    Dashboard, GitReport, Milestone, MilestoneId, MilestonePatch, NewMilestone, NewProject,
-    NewTask, Project, ProjectId, ProjectTasks, Session, SessionGit, SessionId, Task, TaskId,
-    TaskPatch, TaskStatus, TimeTotals, ToolStats, UsageTotals,
+    Dashboard, GitReport, LaunchPlan, Milestone, MilestoneId, MilestonePatch, NewMilestone,
+    NewProject, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks, Session, SessionGit,
+    SessionId, Step, StepId, Task, TaskId, TaskPatch, TaskStatus, TimeTotals, ToolStats,
+    UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
-use orchestator_core::services::Direction;
+use orchestator_core::services::{Direction, LaunchOptions};
 use serde::Serialize;
 use tauri::State;
 use tauri::ipc::Channel;
@@ -74,11 +78,14 @@ pub fn agent_list(state: State<'_, AppState>) -> Vec<AgentInfo> {
 
 // Async: Tauri los ejecuta fuera del hilo principal (spawn/cierre del PTY puede bloquear en Windows).
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn session_start(
     state: State<'_, AppState>,
     project_id: ProjectId,
     agent_id: Option<String>,
     resume_from: Option<SessionId>,
+    prompt: Option<String>,
+    step_id: Option<StepId>,
     cols: u16,
     rows: u16,
     on_event: Channel<TermEvent>,
@@ -86,10 +93,14 @@ pub fn session_start(
     let sink = Arc::new(ChannelSink::new(on_event));
     state
         .sessions
-        .start(
+        .start_with(
             &project_id,
             agent_id.as_deref(),
-            resume_from,
+            LaunchOptions {
+                resume_from,
+                prompt,
+                step_id,
+            },
             PtySize { cols, rows },
             sink,
         )
@@ -327,4 +338,66 @@ pub fn task_dep_remove(
     blocked_by: TaskId,
 ) -> Result<(), String> {
     state.tasks.remove_dep(&task_id, &blocked_by).map_err(err)
+}
+
+fn project_skills(state: &AppState, project_id: &ProjectId) -> Result<SkillsStatus, String> {
+    let project = state.projects.get(project_id).map_err(err)?;
+    Ok(detect_skills(
+        default_claude_home().as_deref(),
+        &project.path,
+    ))
+}
+
+#[tauri::command]
+pub fn skills_status(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<SkillsStatus, String> {
+    project_skills(&state, &project_id)
+}
+
+#[tauri::command]
+pub fn steps_pipeline(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<ProjectPipeline, String> {
+    state.steps.pipeline(&project_id).map_err(err)
+}
+
+#[tauri::command]
+pub fn steps_create_default(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<ProjectPipeline, String> {
+    let setup = project_skills(&state, &project_id)?.setup;
+    state.steps.create_default(&project_id, setup).map_err(err)
+}
+
+#[tauri::command]
+pub fn step_prepare_launch(state: State<'_, AppState>, id: StepId) -> Result<LaunchPlan, String> {
+    state.steps.prepare_launch(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn step_set_prompt(
+    state: State<'_, AppState>,
+    id: StepId,
+    prompt: String,
+) -> Result<Step, String> {
+    state.steps.set_prompt(&id, &prompt).map_err(err)
+}
+
+#[tauri::command]
+pub fn step_mark_done(state: State<'_, AppState>, id: StepId) -> Result<Step, String> {
+    state.steps.mark_done(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn step_skip(state: State<'_, AppState>, id: StepId) -> Result<Step, String> {
+    state.steps.skip(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn step_unskip(state: State<'_, AppState>, id: StepId) -> Result<Step, String> {
+    state.steps.unskip(&id).map_err(err)
 }
