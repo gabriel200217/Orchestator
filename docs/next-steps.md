@@ -40,10 +40,15 @@ Estado al 2026-11-10:
 ## 0. Retomar aquí
 
 1. Planes 1–8a en `origin/master`. Merge y push solo cuando el usuario lo pida.
-2. Siguiente: plan 8b, importar los tickets de `to-tickets` como tareas (sección 3), con
+2. Siguiente: **plan 8b, varios repositorios por proyecto** (sección 3), con
    `superpowers:brainstorming` → spec → plan.
-3. Orden decidido el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8a (hecho) → 8b (importar
-   tickets) → 9 (kanban) → más agentes → Software factory (secciones 2–4).
+3. Orden replanteado el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8a (hecho) → 8b (varios repos
+   por proyecto) → 8c (roles propios + tracker MCP) → 9 (kanban) → 10 (mod de reuniones tipo
+   Granola) → más agentes → Software factory (secciones 2–4).
+4. Descartado el 2026-11-10: el antiguo 8b "importar los tickets de `.scratch/`". Los agentes
+   escribirán las tareas directamente en Orchestator a través de su servidor MCP, sin pasar por archivos.
+   Tampoco hará falta instalar el plugin `mattpocock-skills`: Orchestator trae sus propios
+   prompts por rol, adaptados de esas skills (licencia MIT, con atribución).
 
 ### Errores corregidos durante el plan 4
 - E1: "Continuar conversación" fallaba con "not found" tras una sesión continuada y cerrada sin
@@ -104,7 +109,8 @@ Pruebas del plan 7 (verificadas el 2026-11-10):
     aceptar no deja `node.exe`/`claude.exe` de esa sesión.
 27. La consola no muestra errores.
 
-Pruebas del plan 8a (verificadas el 2026-11-10, subpestaña Pipeline, sin el plugin instalado):
+Pruebas del plan 8a (verificadas el 2026-11-10, subpestaña Pipeline, sin el plugin instalado).
+Las 28 y 29 (aviso e instalación del plugin, paso `setup`) quedarán obsoletas con el plan 8c:
 28. Sin el plugin sale el aviso; "Instalar" abre una Shell que ejecuta
     `claude plugin install mattpocock-skills@claude-plugins-official`.
 29. "Crear pipeline" crea 9 pasos; solo el primero se puede lanzar y los demás muestran 🔒 con
@@ -146,45 +152,103 @@ Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Bloc
   tiene cada proyecto. Se descartó la vista "Todas": el Dashboard no muestra terminales.
 - Cambiar de proyecto no cierra sesiones: los `TerminalPane` siguen montados aunque estén ocultos.
 
-### Plan 8: pasos especializados con mattpocock/skills
-**8a hecho** (pipeline, detección e instalación de skills, prompt inicial). Queda el **8b**:
-importar los tickets (último punto de esta lista). Idea acordada: el ticket se convierte en
-tarea, su línea `**Blocked by:**` en filas de `task_deps` y `**Status:** ready-for-agent` en
-`ready` con `assignee_kind = agent`.
-- Concepto nuevo, **Paso** (rol): agente + skill o prompt inicial + pasos de los que depende.
-  Un paso solo se lanza cuando terminan sus dependencias.
-- Las skills de [mattpocock/skills](https://github.com/mattpocock/skills) se usan tal cual.
-  Orchestator detecta si están instaladas en el proyecto y, si no, ofrece instalarlas.
-- Pipeline por defecto:
+### Plan 8: pasos especializados (roles)
+**8a hecho:** pipeline de pasos con dependencias, prompt inicial en `LaunchCtx`, detección e
+instalación del plugin `mattpocock-skills`. Cada paso de `DEFAULT_PIPELINE`
+(`crates/core/src/domain/steps.rs`) lanza un `/comando` del plugin.
 
-  | Paso | Skills |
-  |---|---|
-  | Inicio | `setup-matt-pocock-skills` + `grill-with-docs` |
-  | Elegir herramientas | `research` / `prototype` (ADRs) |
-  | Creación de issues/tareas | `to-spec` → `to-tickets` |
-  | Implementación (paso implícito entre tareas y test) | `implement` / `implement-spec` + `tdd` |
-  | Test | `tdd` + `code-review` |
-  | Despliegue | `pr` (+ `wizard` para lo que solo puede hacer un humano) |
-  | Verificación de estado | `triage` + `retro` |
+**8b (siguiente): varios repositorios por proyecto.** Decidido el 2026-11-10. Un proyecto con
+back/front o microservicios necesita una instancia (terminales, agentes, git) por repo. Va antes de
+los roles para que tareas, pasos, MCP y kanban nazcan sabiendo a qué repo pertenecen.
+- Hoy el proyecto tiene una sola ruta (`Project.path`, `crates/core/src/domain/project.rs`). Pasa a
+  ser una lista de **repos sueltos**: cada uno con nombre (`back`, `front`, `auth`…) y su propia
+  ruta absoluta, que puede estar en cualquier carpeta. Una migración crea la tabla
+  `repos(id, project_id, name, path, position)` y convierte la ruta actual de cada proyecto en su
+  primer repo. La comprobación de ruta duplicada (`project_service.rs`) pasa a ser por repo.
+- Cada sesión o terminal se abre en un repo (`sessions.repo_id`, con `cwd` = la ruta del repo).
+  Pueden convivir varias instancias del mismo agente, una por repo, en el mismo proyecto. La
+  pestaña muestra "Proyecto · repo".
+- Telemetría: `TelemetryCtx.project_path` pasa a ser la ruta del repo, porque Claude Code guarda
+  los transcripts por `cwd`.
+- Git (`GitService`): fotos de cambios sin commit y commits por repo. El bloque Git del proyecto
+  y el dashboard suman los repos y permiten filtrar por uno.
+- Tareas y pasos ganan un `repo_id` opcional: sin repo es trabajo de todo el proyecto, como una
+  spec que cruza back y front. Al lanzar un paso o una tarea con repo, la sesión se abre allí.
+- UI: editor de repos del proyecto (añadir, renombrar, quitar, reordenar) y selector de repo en
+  "Nueva terminal".
+- Queda para el brainstorming: si un agente puede trabajar en varios repos a la vez (`--add-dir`
+  de Claude Code) y qué pasa al quitar un repo con sesiones o tareas.
 
-- `LaunchCtx` (`crates/core/src/ports/agent.rs`) gana un prompt inicial para que `ClaudeCodeAgent`
-  arranque con, por ejemplo, `claude "/to-tickets ..."`.
-- Importar los tickets que deja `to-tickets` en `.scratch/<feature>/issues/*.md`: cada ticket se
-  convierte en una tarea y su línea "Blocked by" en filas de `task_deps`.
+**8c: roles propios y tracker MCP.** Replanteado el 2026-11-10: Orchestator deja de
+depender del plugin y pasa a ser el tracker de los agentes.
+- **Rol** = propósito + prompt de sistema + prompt inicial + herramientas MCP que puede usar. Los
+  agentes tienen propósitos distintos según su rol. El catálogo va incluido en `core` (p. ej.
+  `domain/roles.rs`, con los textos en `crates/core/roles/*.md` vía `include_str!`). Cada prompt
+  se adapta de una skill de [mattpocock/skills](https://github.com/mattpocock/skills) (MIT) y cita
+  su origen. El prompt se puede editar por proyecto, como "Editar prompt" del 8a.
+- Al lanzar, `ClaudeCodeAgent` inyecta el rol con `--append-system-prompt` y el prompt inicial,
+  sin escribir nada en el repo. `LaunchCtx` (`crates/core/src/ports/agent.rs`) gana el prompt de
+  sistema y la configuración MCP, junto a `initial_prompt`.
+- Catálogo inicial:
+
+  | Rol | Origen (skill) | Qué hace en Orchestator |
+  |---|---|---|
+  | Entrevista | `grilling` + `domain-modeling` | Rondas de preguntas con respuesta recomendada; glosario y ADRs en el repo |
+  | Investigación | `research` / `prototype` | Notas y ADRs para elegir herramientas |
+  | Spec | `to-spec` | Guarda la spec como documento del proyecto vía MCP |
+  | Tickets | `to-tickets` | Crea tareas verticales (`ready` + agente) y sus `task_deps` vía MCP |
+  | Triage | `triage` (+ `AGENT-BRIEF.md`) | Mueve tareas `backlog` → `needs_info`/`ready`/`wontfix` y escribe el brief |
+  | Implementar | `implement` + `tdd` | Trabaja una tarea y al terminar la deja en `review` |
+  | Revisión | `code-review` | Revisa el diff contra la tarea |
+  | PR | `pr` (+ `wizard` para pasos humanos) | Abre el PR |
+  | Retro | `retro` | Lecciones del pipeline |
+  | Reunión → issues | nuevo | Lee una transcripción y crea issues en `backlog` (lo usa el plan 10) |
+
+- Desaparece el paso `setup`, porque ya no hace falta `docs/agents/issue-tracker.md` (el tracker es
+  Orchestator). Se retiran la detección y el botón "Instalar" del plugin
+  (`crates/agent-claude-code/src/skills.rs`). Una migración pasa los pasos existentes de `/comando` a su rol.
+- **Servidor MCP local** (crate nuevo `adapter-mcp`, un adaptador de entrada sobre `TaskService` y
+  `StepService`). Herramientas: `list_tasks`, `get_task`, `create_task`, `update_task`/`set_status`,
+  `add_dep`, `comment`, `create_doc`/`get_doc` y `list_repos`. Las tareas aceptan el repo del 8b, de
+  modo que el rol Tickets reparte el trabajo entre back y front. Se pasa a Claude Code con `--mcp-config`. Queda por
+  decidir en el brainstorming: transporte stdio (subcomando del ejecutable) o HTTP local con token por sesión.
+- Las tareas creadas por MCP emiten eventos en el `EventBus` y la UI las ve sin recargar.
+- Se descarta la importación de `.scratch/<feature>/issues/*.md`.
 
 ### Plan 9: kanban interno
 - Tablero por proyecto con una columna por estado del plan 6 y arrastrar y soltar. Marca las
   tareas bloqueadas y la "frontera" (listas y sin bloqueos).
-- Desde una tarjeta se lanza el paso o agente que le corresponde. La sesión queda enlazada con la
-  tarea (`sessions.task_id`): la tarea pasa a `in_progress` al abrir la sesión y a `review` al cerrarla.
+- La tarjeta muestra su **origen** (`manual`, `agente`, `reunión`) y su repo, y el tablero se
+  puede filtrar por repo. Desde ella se lanza el rol que le
+  corresponde: Triage en `backlog`, Implementar en `ready` + agente y Revisión en `review`.
+- La sesión queda enlazada con la tarea (`sessions.task_id`): la tarea pasa a `in_progress` al
+  abrir la sesión y a `review` al cerrarla.
 - Resumen del kanban en el dashboard.
+
+### Plan 10: mod de reuniones (tipo Granola)
+Graba una conversación en el equipo, saca los issues al kanban y, desde ahí, el resto de roles
+crea las demás tareas. Es un módulo hexagonal: puertos en `core` y adaptadores intercambiables.
+- Puertos: `AudioCapture` (iniciar/parar, que devuelve un archivo) y `Transcriber` (audio → texto
+  con marcas de tiempo y hablantes si la API los da).
+- Adaptadores: `adapter-audio-wasapi` (micrófono + loopback del sistema mezclados, para captar
+  Meet/Zoom/Teams) y `adapter-transcribe-<proveedor>` (API en la nube, con la clave en la
+  configuración; el proveedor se elige en el brainstorming).
+- Dominio `Meeting` (proyecto, inicio/fin, audio, transcripción) con su migración y `MeetingService`.
+  Evento `MeetingTranscribed` en el `EventBus`.
+- Al transcribir, se lanza el rol **Reunión → issues** con la transcripción. Crea tareas en `backlog`
+  con `origen = reunión` y la cita del fragmento. Después el rol Triage las refina y el rol Tickets las desglosa.
+- UI: botón Grabar/Parar en la vista de proyecto, lista de reuniones con su transcripción y las tareas generadas.
+- Privacidad: aviso visible mientras se graba. El audio se borra tras transcribir, salvo que se elija conservarlo.
 
 ## 4. Planes posteriores
 
-- **Más agentes con telemetría:** Codex, Gemini… cada uno es un crate que implementa `AgentAdapter::telemetry()`.
+- **Más agentes con telemetría:** Codex, Gemini… cada uno es un crate que implementa
+  `AgentAdapter::telemetry()`. Los roles del 8c son independientes del agente, así que valen para todos.
 - **Software factory:** plugins (WASM) suscritos al `EventBus` y orquestación multi-agente
-  automática sobre el pipeline del plan 8 y el kanban del plan 9 (p. ej. trabajar la frontera de
-  tareas en paralelo, como `implement-spec`).
+  automática sobre los roles, el MCP y el kanban (p. ej. trabajar la frontera de tareas en paralelo,
+  como `implement-spec`). Se usará el vocabulario de la skill `software-factory` de mattpocock/skills
+  (task, trigger, run, runner, ticket source). La reunión del plan 10 es una *ticket source*.
+  Se empieza despacio: un disparador a la vez y con revisión humana.
 
 ## 5. Mejoras menores anotadas en las revisiones
 
