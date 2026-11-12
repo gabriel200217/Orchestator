@@ -36,8 +36,8 @@ Estado al 2026-11-12:
   `mattpocock-skills` y el setup del repo (`docs/agents/issue-tracker.md`) y ofrece instalarlo
   en una Shell. Subpestaña Pipeline en la vista de proyecto. Spec y plan en
   `docs/superpowers/specs|plans/2026-11-10-orchestator-plan8a-pipeline-steps*`. Verificado a mano.
-- Plan 8b (varios repos por proyecto): en la rama `plan8b-repos`, pendiente de merge (sin push).
-  Las 13 tasks con commit el 2026-11-12 (`08c1ebd`…). Cada proyecto tiene repos sueltos (nombre +
+- Plan 8b (varios repos por proyecto): mergeado en `master` y `origin/master` el 2026-11-12
+  (`4ffd822`). Cada proyecto tiene repos sueltos (nombre +
   ruta, tabla `repos`, migraciones 009 y 010) y cada sesión se abre en uno; el trabajo de todo el
   proyecto abre en el primero con `--add-dir` de los demás. Git por repo con filtro, y repo
   opcional en tareas y pasos. Falta la verificación a mano (pruebas 37–48 de la sección 1).
@@ -46,10 +46,9 @@ Estado al 2026-11-12:
 
 ## 0. Retomar aquí
 
-1. Planes 1–8a en `origin/master`. Merge y push solo cuando el usuario lo pida.
-2. Siguiente: **verificar a mano el 8b** en la rama `plan8b-repos` (`git switch plan8b-repos`)
-   con las pruebas 37–48 de la sección 1 y, cuando el usuario lo pida, merge en `master` y push.
-   Después, **plan 8c** (roles propios + tracker MCP): empezar con `superpowers:brainstorming`.
+1. Planes 1–8b en `origin/master`. Merge y push solo cuando el usuario lo pida.
+2. Siguiente: **verificar a mano el 8b** en `master` con las pruebas 37–48 de la sección 1 y
+   arreglar lo que falle. Después, **plan 8c** (roles propios + tracker MCP): empezar con `superpowers:brainstorming`.
    Cuidado: `docs/superpowers/specs/2026-11-09-orchestator-plan5-git-activity-design.md` tiene
    cambios sin commit del usuario; no tocarlo ni añadirlo a ningún commit.
 
@@ -68,7 +67,7 @@ Estado al 2026-11-12:
      archiva) en `app/src/repos.ts`, con tests. El selector de repo del paso muestra
      "(archivado)" como el de la tarea. Con un repo filtrado sin git, el bloque dice "Este repo
      no es un repositorio git.". La tabla por repo usa `tools`/`git-add`/`git-del`.
-3. Orden replanteado el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8a (hecho) → 8b (varios repos
+3. Orden replanteado el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8a (hecho) → 8b (hecho: varios repos
    por proyecto) → 8c (roles propios + tracker MCP) → 9 (kanban) → 10 (mod de reuniones tipo
    Granola) → más agentes → Software factory (secciones 2–4).
 4. Descartado el 2026-11-10: el antiguo 8b "importar los tickets de `.scratch/`". Los agentes
@@ -86,8 +85,8 @@ Estado al 2026-11-12:
 ### Nota de entorno
 - `pnpm -C app tauri dev` puede fallar con "Port 1420 is already in use" si queda un Vite vivo de
   una ejecución anterior: cerrar ese `node.exe` (`vite.js`) y relanzar.
-- La base de datos de desarrollo pasará a la migración 010 al abrir la app de la rama
-  `plan8b-repos`: la 010 borra `projects.path` y una versión anterior de la app ya no podrá
+- La base de datos de desarrollo pasará a la migración 010 al abrir la app desde `master`
+  (plan 8b): la 010 borra `projects.path` y una versión anterior de la app ya no podrá
   abrirla ("creada por una versión más nueva"). Haz copia de `orchestator.db` antes de probar.
 
 ## 1. Pruebas manuales pendientes de los planes 1–2
@@ -200,7 +199,7 @@ Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Bloc
 instalación del plugin `mattpocock-skills`. Cada paso de `DEFAULT_PIPELINE`
 (`crates/core/src/domain/steps.rs`) lanza un `/comando` del plugin.
 
-**8b (hecho en rama `plan8b-repos`, pendiente de merge): varios repositorios por proyecto.** Decidido el 2026-11-10. Un proyecto con
+**8b (hecho, en `master`): varios repositorios por proyecto.** Decidido el 2026-11-10. Un proyecto con
 back/front o microservicios necesita una instancia (terminales, agentes, git) por repo. Va antes de
 los roles para que tareas, pasos, MCP y kanban nazcan sabiendo a qué repo pertenecen.
 - Hoy el proyecto tiene una sola ruta (`Project.path`, `crates/core/src/domain/project.rs`). Pasa a
