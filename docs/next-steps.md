@@ -1,6 +1,6 @@
 # Orchestator — Próximos pasos
 
-Estado al 2026-11-10:
+Estado al 2026-11-12:
 - Plan 1 (proyectos, terminales y tiempo) y plan 2 (telemetría de Claude Code, bus de eventos
   y robustez): en `master` y `origin/master`.
 - Plan 3 (dashboard global): en `master` y `origin/master` (`7d4d827`). Dashboard como pantalla
@@ -36,12 +36,20 @@ Estado al 2026-11-10:
   `mattpocock-skills` y el setup del repo (`docs/agents/issue-tracker.md`) y ofrece instalarlo
   en una Shell. Subpestaña Pipeline en la vista de proyecto. Spec y plan en
   `docs/superpowers/specs|plans/2026-11-10-orchestator-plan8a-pipeline-steps*`. Verificado a mano.
+- Plan 8b (varios repositorios por proyecto): spec y plan escritos el 2026-11-12, **sin implementar**.
+  Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8b-multi-repo-design.md`.
+  Plan (13 tasks): `docs/superpowers/plans/2026-11-12-orchestator-plan8b-multi-repo.md`.
 
 ## 0. Retomar aquí
 
 1. Planes 1–8a en `origin/master`. Merge y push solo cuando el usuario lo pida.
-2. Siguiente: **plan 8b, varios repositorios por proyecto** (sección 3), con
-   `superpowers:brainstorming` → spec → plan.
+2. Siguiente: **ejecutar el plan 8b** (`docs/superpowers/plans/2026-11-12-orchestator-plan8b-multi-repo.md`),
+   empezando por la Task 1 (que crea la rama `plan8b-repos` desde `master`). Leer antes la spec.
+   Ejecución preferida por el usuario: `superpowers:executing-plans` en la misma sesión, task por
+   task; alternativa: `superpowers:subagent-driven-development`.
+   Si la rama ya existe, mirar `git log master..plan8b-repos` y seguir por la primera task sin commit.
+   Cuidado: `docs/superpowers/specs/2026-11-09-orchestator-plan5-git-activity-design.md` tiene
+   cambios sin commit del usuario; no tocarlo ni añadirlo a ningún commit.
 3. Orden replanteado el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8a (hecho) → 8b (varios repos
    por proyecto) → 8c (roles propios + tracker MCP) → 9 (kanban) → 10 (mod de reuniones tipo
    Granola) → más agentes → Software factory (secciones 2–4).
@@ -157,7 +165,7 @@ Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Bloc
 instalación del plugin `mattpocock-skills`. Cada paso de `DEFAULT_PIPELINE`
 (`crates/core/src/domain/steps.rs`) lanza un `/comando` del plugin.
 
-**8b (siguiente): varios repositorios por proyecto.** Decidido el 2026-11-10. Un proyecto con
+**8b (siguiente, spec y plan listos): varios repositorios por proyecto.** Decidido el 2026-11-10. Un proyecto con
 back/front o microservicios necesita una instancia (terminales, agentes, git) por repo. Va antes de
 los roles para que tareas, pasos, MCP y kanban nazcan sabiendo a qué repo pertenecen.
 - Hoy el proyecto tiene una sola ruta (`Project.path`, `crates/core/src/domain/project.rs`). Pasa a
@@ -176,8 +184,11 @@ los roles para que tareas, pasos, MCP y kanban nazcan sabiendo a qué repo perte
   spec que cruza back y front. Al lanzar un paso o una tarea con repo, la sesión se abre allí.
 - UI: editor de repos del proyecto (añadir, renombrar, quitar, reordenar) y selector de repo en
   "Nueva terminal".
-- Queda para el brainstorming: si un agente puede trabajar en varios repos a la vez (`--add-dir`
-  de Claude Code) y qué pasa al quitar un repo con sesiones o tareas.
+- Decidido en el brainstorming (2026-11-12): el trabajo de todo el proyecto (paso o tarea sin repo)
+  abre en el primer repo con `--add-dir` de los demás; una sesión en un repo concreto solo ve ese
+  repo salvo que el proyecto active "Los agentes ven todos los repos"; quitar un repo lo archiva
+  (historial intacto, tareas y pasos abiertos pasan a sin repo; no se puede quitar el último ni uno
+  con terminales vivas); continuar una conversación siempre en el repo original. Detalle en la spec.
 
 **8c: roles propios y tracker MCP.** Replanteado el 2026-11-10: Orchestator deja de
 depender del plugin y pasa a ser el tracker de los agentes.
