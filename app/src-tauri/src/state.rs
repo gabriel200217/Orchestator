@@ -148,7 +148,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orchestator_core::domain::NewProject;
+    use orchestator_core::domain::{NewProject, NewRepo};
 
     #[test]
     fn init_creates_db_pricing_and_registers_agents() {
@@ -207,5 +207,37 @@ mod tests {
             9
         );
         state.git.drain();
+    }
+
+    #[test]
+    fn project_has_one_repo_and_can_add_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::init(dir.path()).unwrap();
+        let p = state
+            .projects
+            .create(NewProject {
+                name: "P".into(),
+                path: dir.path().join("back"),
+                default_agent: "shell".into(),
+                tags: vec![],
+            })
+            .unwrap();
+        assert_eq!(state.repos.list(&p.id, false).unwrap().len(), 1);
+        state
+            .repos
+            .add(NewRepo {
+                project_id: p.id,
+                name: "front".into(),
+                path: dir.path().join("front"),
+            })
+            .unwrap();
+        let names: Vec<String> = state
+            .repos
+            .list(&p.id, false)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, vec!["back", "front"]);
     }
 }

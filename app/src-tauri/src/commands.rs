@@ -6,10 +6,10 @@ use orchestator_agent_claude_code::{
 };
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
-    Dashboard, GitReport, LaunchPlan, Milestone, MilestoneId, MilestonePatch, NewMilestone,
-    NewProject, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks, Repo, RepoId, Session,
-    SessionGit, SessionId, Step, StepId, Task, TaskId, TaskPatch, TaskStatus, TimeTotals,
-    ToolStats, UsageTotals,
+    ArchiveImpact, Dashboard, GitReport, LaunchPlan, Milestone, MilestoneId, MilestonePatch,
+    NewMilestone, NewProject, NewRepo, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks,
+    Repo, RepoId, Session, SessionGit, SessionId, Step, StepId, Task, TaskId, TaskPatch,
+    TaskStatus, TimeTotals, ToolStats, UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
 use orchestator_core::services::{Direction, LaunchOptions};
@@ -88,6 +88,52 @@ pub fn project_update(state: State<'_, AppState>, project: Project) -> Result<Pr
 #[tauri::command]
 pub fn project_archive(state: State<'_, AppState>, id: ProjectId) -> Result<(), String> {
     state.projects.archive(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn project_set_see_all_repos(
+    state: State<'_, AppState>,
+    id: ProjectId,
+    value: bool,
+) -> Result<Project, String> {
+    state.projects.set_see_all_repos(&id, value).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_add(state: State<'_, AppState>, input: NewRepo) -> Result<Repo, String> {
+    state.repos.add(input).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_rename(state: State<'_, AppState>, id: RepoId, name: String) -> Result<Repo, String> {
+    state.repos.rename(&id, &name).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_move(
+    state: State<'_, AppState>,
+    id: RepoId,
+    direction: Direction,
+) -> Result<(), String> {
+    state.repos.move_repo(&id, direction).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_archive_impact(
+    state: State<'_, AppState>,
+    id: RepoId,
+) -> Result<ArchiveImpact, String> {
+    state.repos.archive_impact(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_archive(state: State<'_, AppState>, id: RepoId) -> Result<(), String> {
+    state.repos.archive(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_restore(state: State<'_, AppState>, id: RepoId) -> Result<Repo, String> {
+    state.repos.restore(&id).map_err(err)
 }
 
 #[tauri::command]

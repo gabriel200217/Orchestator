@@ -20,6 +20,17 @@ export interface RepoDto extends Repo {
   /** La carpeta existe en disco. */
   exists: boolean;
 }
+export interface NewRepo {
+  projectId: string;
+  /** Vacío = el nombre de la carpeta. */
+  name: string;
+  path: string;
+}
+export interface ArchiveImpact {
+  openTasks: number;
+  openSteps: number;
+  liveSessions: number;
+}
 export interface ProjectDto extends Project {
   /** Todos los repos (archivados incluidos), por posición. */
   repos: RepoDto[];
