@@ -7,9 +7,9 @@ use orchestator_agent_claude_code::{
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
     Dashboard, GitReport, LaunchPlan, Milestone, MilestoneId, MilestonePatch, NewMilestone,
-    NewProject, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks, Session, SessionGit,
-    SessionId, Step, StepId, Task, TaskId, TaskPatch, TaskStatus, TimeTotals, ToolStats,
-    UsageTotals,
+    NewProject, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks, RepoId, Session,
+    SessionGit, SessionId, Step, StepId, Task, TaskId, TaskPatch, TaskStatus, TimeTotals,
+    ToolStats, UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
 use orchestator_core::services::{Direction, LaunchOptions};
@@ -86,6 +86,7 @@ pub fn session_start(
     resume_from: Option<SessionId>,
     prompt: Option<String>,
     step_id: Option<StepId>,
+    repo_id: Option<RepoId>,
     cols: u16,
     rows: u16,
     on_event: Channel<TermEvent>,
@@ -100,6 +101,7 @@ pub fn session_start(
                 resume_from,
                 prompt,
                 step_id,
+                repo_id,
             },
             PtySize { cols, rows },
             sink,

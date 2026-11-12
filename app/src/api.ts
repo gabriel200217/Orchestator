@@ -48,10 +48,12 @@ export const api = {
     resumeFrom: string | null,
     prompt: string | null,
     stepId: string | null,
+    repoId: string | null,
     cols: number,
     rows: number,
     onEvent: Channel<TermEvent>,
-  ) => invoke<Session>("session_start", { projectId, agentId, resumeFrom, prompt, stepId, cols, rows, onEvent }),
+  ) =>
+    invoke<Session>("session_start", { projectId, agentId, resumeFrom, prompt, stepId, repoId, cols, rows, onEvent }),
   writeSession: (id: string, data: string) => invoke<void>("session_write", { id, data }),
   resizeSession: (id: string, cols: number, rows: number) => invoke<void>("session_resize", { id, cols, rows }),
   closeSession: (id: string) => invoke<Session>("session_close", { id }),

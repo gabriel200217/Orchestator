@@ -14,6 +14,7 @@ function tab(key: string, projectId: string, exited = false): TerminalTab {
     resumeFrom: null,
     prompt: null,
     stepId: null,
+    repoId: null,
     initialInput: null,
   };
 }
@@ -87,6 +88,7 @@ describe("newTab", () => {
       resumeFrom: null,
       prompt: null,
       stepId: null,
+      repoId: null,
       initialInput: null,
     });
   });
@@ -98,8 +100,8 @@ describe("newTab", () => {
     expect(t.title).toBe("Web · Instalar skills");
     expect(t.initialInput).toBe("claude plugin install x\r");
     expect(t.supportsResume).toBe(false);
-    const s = newTab("k", "P", "Web", agent, "claude-code", { prompt: "/to-spec", stepId: "s1" });
-    expect([s.prompt, s.stepId]).toEqual(["/to-spec", "s1"]);
+    const s = newTab("k", "P", "Web", agent, "claude-code", { prompt: "/to-spec", stepId: "s1", repoId: "r1" });
+    expect([s.prompt, s.stepId, s.repoId]).toEqual(["/to-spec", "s1", "r1"]);
   });
 });
 

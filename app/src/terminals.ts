@@ -46,11 +46,12 @@ export function archivePrompt(name: string, live: number): string {
 }
 
 
-/** Opciones al abrir una pestaña: título propio, prompt/paso del pipeline o texto inicial. */
+/** Opciones al abrir una pestaña: título propio, prompt/paso del pipeline, repo o texto inicial. */
 export interface OpenExtra {
   title?: string;
   prompt?: string | null;
   stepId?: string | null;
+  repoId?: string | null;
   initialInput?: string | null;
 }
 
@@ -73,6 +74,7 @@ export function newTab(
     resumeFrom: null,
     prompt: extra.prompt ?? null,
     stepId: extra.stepId ?? null,
+    repoId: extra.repoId ?? null,
     initialInput: extra.initialInput ?? null,
   };
 }

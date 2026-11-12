@@ -16,8 +16,9 @@ use orchestator_core::services::{
 use orchestator_git::GitCli;
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
-    Db, SqliteActivityRepo, SqliteMilestoneRepo, SqliteProjectRepo, SqliteSessionPendingRepo,
-    SqliteSessionRepo, SqliteStepRepo, SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
+    Db, SqliteActivityRepo, SqliteMilestoneRepo, SqliteProjectRepo, SqliteRepoRepo,
+    SqliteSessionPendingRepo, SqliteSessionRepo, SqliteStepRepo, SqliteTaskRepo,
+    SqliteToolCallRepo, SqliteUsageRepo,
 };
 
 pub const IDLE_MINUTES: i64 = 5;
@@ -49,6 +50,7 @@ impl AppState {
         let task_repo = Arc::new(SqliteTaskRepo::new(db.clone()));
         let milestone_repo = Arc::new(SqliteMilestoneRepo::new(db.clone()));
         let step_repo = Arc::new(SqliteStepRepo::new(db.clone()));
+        let repo_repo = Arc::new(SqliteRepoRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
@@ -86,7 +88,7 @@ impl AppState {
         agents.register(Arc::new(ClaudeCodeAgent::new(claude_root)))?;
         let agents = Arc::new(agents);
         let tools = Arc::new(ToolService::new(
-            project_repo.clone(),
+            repo_repo.clone(),
             tool_repo,
             agents.clone(),
             events.clone(),
@@ -94,6 +96,7 @@ impl AppState {
 
         let sessions = SessionService::new(SessionDeps {
             projects: project_repo.clone(),
+            repos: repo_repo.clone(),
             sessions: session_repo,
             agents: agents.clone(),
             pty: Arc::new(PortablePtySpawner),
