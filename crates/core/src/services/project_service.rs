@@ -1,7 +1,6 @@
-use std::path::Path;
 use std::sync::Arc;
 
-use crate::domain::{NewProject, Project, ProjectId, normalize_tags};
+use crate::domain::{NewProject, Project, ProjectId, normalize_tags, same_path};
 use crate::ports::{Clock, ProjectRepo};
 use crate::{CoreError, CoreResult};
 
@@ -69,46 +68,12 @@ impl ProjectService {
     }
 }
 
-/// Igualdad de rutas de proyecto: sin separadores finales y, en Windows,
-/// sin distinguir mayúsculas y tratando `/` como `\`.
-pub fn same_path(a: &Path, b: &Path) -> bool {
-    normalize(a) == normalize(b)
-}
-
-fn normalize(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    let trimmed = text.trim_end_matches(['\\', '/']);
-    if cfg!(windows) {
-        trimmed.replace('/', "\\").to_lowercase()
-    } else {
-        trimmed.to_string()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{FakeClock, InMemoryProjectRepo};
     use chrono::Utc;
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn same_path_ignores_trailing_separators() {
-        let base = std::env::temp_dir().join("demo");
-        let with_slash = PathBuf::from(format!("{}{}", base.display(), std::path::MAIN_SEPARATOR));
-        assert!(same_path(&base, &with_slash));
-        assert!(!same_path(&base, &std::env::temp_dir().join("other")));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn same_path_is_case_insensitive_on_windows() {
-        assert!(same_path(
-            Path::new(r"E:\Orchestator"),
-            Path::new(r"e:\orchestator\")
-        ));
-        assert!(same_path(Path::new(r"E:\a\b"), Path::new("E:/a/b")));
-    }
+    use std::path::PathBuf;
 
     #[test]
     fn duplicate_path_with_trailing_separator_is_rejected() {
