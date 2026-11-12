@@ -40,11 +40,11 @@ impl AgentAdapter for CommandAgent {
         &self.name
     }
 
-    fn command(&self, project: &Project, _ctx: &LaunchCtx) -> CoreResult<CommandSpec> {
-        if !project.path.is_dir() {
+    fn command(&self, _project: &Project, ctx: &LaunchCtx) -> CoreResult<CommandSpec> {
+        if !ctx.cwd.is_dir() {
             return Err(CoreError::Validation(format!(
                 "la carpeta del proyecto no existe: {}",
-                project.path.display()
+                ctx.cwd.display()
             )));
         }
         let program = which::which(&self.program).map_err(|_| {
@@ -53,7 +53,7 @@ impl AgentAdapter for CommandAgent {
         Ok(CommandSpec {
             program: program.to_string_lossy().into_owned(),
             args: self.args.clone(),
-            cwd: project.path.clone(),
+            cwd: ctx.cwd.clone(),
             env: vec![],
         })
     }
@@ -66,11 +66,13 @@ mod tests {
     use orchestator_core::domain::{NewProject, SessionId};
     use std::path::{Path, PathBuf};
 
-    fn ctx() -> LaunchCtx {
+    fn ctx(cwd: &Path) -> LaunchCtx {
         LaunchCtx {
             session_id: SessionId::new(),
             resume_from: None,
             initial_prompt: None,
+            cwd: cwd.to_path_buf(),
+            extra_dirs: vec![],
         }
     }
 
@@ -92,7 +94,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let agent = CommandAgent::new("cargo", "Cargo", "cargo", vec!["--version".into()]);
         let spec = agent
-            .command(&project_at(dir.path().to_path_buf()), &ctx())
+            .command(&project_at(dir.path().to_path_buf()), &ctx(dir.path()))
             .unwrap();
         assert!(Path::new(&spec.program).is_absolute());
         assert_eq!(spec.args, vec!["--version"]);
@@ -104,7 +106,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let agent = CommandAgent::new("x", "X", "definitely-not-a-real-binary-orch", vec![]);
         assert!(matches!(
-            agent.command(&project_at(dir.path().to_path_buf()), &ctx()),
+            agent.command(&project_at(dir.path().to_path_buf()), &ctx(dir.path())),
             Err(CoreError::Agent(_))
         ));
     }
@@ -114,7 +116,7 @@ mod tests {
         let agent = CommandAgent::new("cargo", "Cargo", "cargo", vec![]);
         let missing = std::env::temp_dir().join("orchestator-missing-dir-7f3a");
         assert!(matches!(
-            agent.command(&project_at(missing), &ctx()),
+            agent.command(&project_at(missing.clone()), &ctx(&missing)),
             Err(CoreError::Validation(_))
         ));
     }

@@ -88,3 +88,15 @@ fn newer_schema_version_is_rejected() {
         "{err}"
     );
 }
+
+#[test]
+fn agents_see_all_repos_roundtrips() {
+    let db = Db::open_in_memory().unwrap();
+    let repo = SqliteProjectRepo::new(db);
+    let mut p = project("A", "a");
+    repo.insert(&p).unwrap();
+    assert!(!repo.get(&p.id).unwrap().unwrap().agents_see_all_repos);
+    p.agents_see_all_repos = true;
+    repo.update(&p).unwrap();
+    assert!(repo.get(&p.id).unwrap().unwrap().agents_see_all_repos);
+}

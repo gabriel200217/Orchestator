@@ -3,11 +3,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import type { AgentInfo, ProjectDto } from "../types";
 import { ProjectForm } from "./ProjectForm";
+import { ReposPanel } from "./ReposPanel";
 import { MetricsPanel } from "./MetricsPanel";
 import { TasksPanel } from "./tasks/TasksPanel";
 import { PipelinePanel } from "./pipeline/PipelinePanel";
 import { loadPref, savePref } from "../prefs";
 import { archivePrompt, type OpenExtra } from "../terminals";
+import { activeRepos, defaultRepo, multiRepo } from "../repos";
 
 interface Props {
   project: ProjectDto;
@@ -22,6 +24,12 @@ export function ProjectView({ project, agents, liveTerminals, onOpenAgent, onArc
   const [editing, setEditing] = useState(false);
   const [agentId, setAgentId] = useState(project.defaultAgent);
   useEffect(() => setAgentId(project.defaultAgent), [project.id, project.defaultAgent]);
+  const active = activeRepos(project.repos);
+  const firstRepo = defaultRepo(project.repos)?.id ?? null;
+  const [repoId, setRepoId] = useState<string | null>(firstRepo);
+  useEffect(() => setRepoId(firstRepo), [project.id, firstRepo]);
+  // Si el elegido se archivó, vuelve al primero.
+  const chosen = active.find((r) => r.id === repoId) ?? defaultRepo(project.repos);
   const [tab, setTab] = useState(() => loadPref("project.tab", ["tasks", "pipeline", "metrics"] as const, "tasks"));
   const pick = (t: "tasks" | "pipeline" | "metrics") => {
     setTab(t);
@@ -49,15 +57,23 @@ export function ProjectView({ project, agents, liveTerminals, onOpenAgent, onArc
       <header>
         <div>
           <h2>{project.name}</h2>
-          <code>{project.path}</code>
-          {!project.pathExists && <span className="error"> — la ruta no existe</span>}
           <div className="tags">{project.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
         </div>
         <div className="row">
-          <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+          <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Agente">
             {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
-          <button className="primary" disabled={!project.pathExists} onClick={() => onOpenAgent(project, agentId)}>
+          {multiRepo(project.repos) && (
+            <select value={chosen?.id ?? ""} onChange={(e) => setRepoId(e.target.value)} aria-label="Repo">
+              {active.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          )}
+          <button
+            className="primary"
+            disabled={!(chosen?.exists ?? false)}
+            title={chosen && !chosen.exists ? `La carpeta de «${chosen.name}» no existe` : undefined}
+            onClick={() => onOpenAgent(project, agentId, { repoId: chosen?.id ?? null })}
+          >
             Abrir agente
           </button>
           <button onClick={() => setEditing(true)}>Editar</button>
@@ -65,14 +81,15 @@ export function ProjectView({ project, agents, liveTerminals, onOpenAgent, onArc
         </div>
       </header>
       {archive.error && <p className="error">{String(archive.error)}</p>}
+      <ReposPanel project={project} />
       <nav className="subtabs" role="tablist">
         <button role="tab" aria-selected={tab === "tasks"} className={tab === "tasks" ? "active" : ""} onClick={() => pick("tasks")}>Tareas</button>
         <button role="tab" aria-selected={tab === "pipeline"} className={tab === "pipeline" ? "active" : ""} onClick={() => pick("pipeline")}>Pipeline</button>
         <button role="tab" aria-selected={tab === "metrics"} className={tab === "metrics" ? "active" : ""} onClick={() => pick("metrics")}>Métricas</button>
       </nav>
-      {tab === "tasks" && <TasksPanel projectId={project.id} />}
+      {tab === "tasks" && <TasksPanel projectId={project.id} repos={project.repos} />}
       {tab === "pipeline" && <PipelinePanel project={project} onOpenAgent={onOpenAgent} />}
-      {tab === "metrics" && <MetricsPanel projectId={project.id} />}
+      {tab === "metrics" && <MetricsPanel projectId={project.id} repos={project.repos} />}
     </section>
   );
 }

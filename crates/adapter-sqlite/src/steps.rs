@@ -9,8 +9,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::db::{Db, conv_err, storage};
 use crate::time::{from_ms, to_ms};
 
-const COLS: &str =
-    "id, project_id, key, title, prompt, agent_id, status, position, last_session_id, updated_at";
+const COLS: &str = "id, project_id, key, title, prompt, agent_id, status, position, last_session_id, updated_at, repo_id";
 
 pub struct SqliteStepRepo {
     db: Arc<Db>,
@@ -31,6 +30,7 @@ where
 
 fn row_to_step(r: &Row<'_>) -> rusqlite::Result<Step> {
     let last: Option<String> = r.get(8)?;
+    let repo: Option<String> = r.get(10)?;
     Ok(Step {
         id: parse(0, r.get(0)?)?,
         project_id: parse(1, r.get(1)?)?,
@@ -42,6 +42,7 @@ fn row_to_step(r: &Row<'_>) -> rusqlite::Result<Step> {
         position: r.get(7)?,
         last_session_id: last.map(|s| parse(8, s)).transpose()?,
         updated_at: from_ms(r.get(9)?),
+        repo_id: repo.map(|s| parse(10, s)).transpose()?,
     })
 }
 
@@ -96,7 +97,7 @@ impl StepRepo for SqliteStepRepo {
         for s in steps {
             tx.execute(
                 &format!(
-                    "INSERT INTO steps ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
+                    "INSERT INTO steps ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
                 ),
                 params![
                     s.id.to_string(),
@@ -108,7 +109,8 @@ impl StepRepo for SqliteStepRepo {
                     s.status.as_str(),
                     s.position,
                     s.last_session_id.map(|id| id.to_string()),
-                    to_ms(s.updated_at)
+                    to_ms(s.updated_at),
+                    s.repo_id.map(|id| id.to_string())
                 ],
             )
             .map_err(storage)?;
@@ -129,7 +131,7 @@ impl StepRepo for SqliteStepRepo {
             .conn()
             .execute(
                 "UPDATE steps SET title = ?2, prompt = ?3, agent_id = ?4, status = ?5, \
-                 position = ?6, last_session_id = ?7, updated_at = ?8 WHERE id = ?1",
+                 position = ?6, last_session_id = ?7, updated_at = ?8, repo_id = ?9 WHERE id = ?1",
                 params![
                     s.id.to_string(),
                     s.title,
@@ -138,7 +140,8 @@ impl StepRepo for SqliteStepRepo {
                     s.status.as_str(),
                     s.position,
                     s.last_session_id.map(|id| id.to_string()),
-                    to_ms(s.updated_at)
+                    to_ms(s.updated_at),
+                    s.repo_id.map(|id| id.to_string())
                 ],
             )
             .map_err(storage)?;

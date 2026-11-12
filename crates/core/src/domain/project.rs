@@ -11,17 +11,20 @@ use crate::{CoreError, CoreResult};
 pub struct Project {
     pub id: ProjectId,
     pub name: String,
-    pub path: PathBuf,
     pub default_agent: String,
     pub tags: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub archived: bool,
+    /// Las sesiones en un repo concreto también ven los demás.
+    #[serde(default)]
+    pub agents_see_all_repos: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewProject {
     pub name: String,
+    /// Ruta del primer repo del proyecto.
     pub path: PathBuf,
     pub default_agent: String,
     #[serde(default)]
@@ -33,11 +36,11 @@ impl Project {
         let project = Self {
             id: ProjectId::new(),
             name: input.name.trim().to_string(),
-            path: input.path,
             default_agent: input.default_agent.trim().to_string(),
             tags: normalize_tags(input.tags),
             created_at: now,
             archived: false,
+            agents_see_all_repos: false,
         };
         project.validate()?;
         Ok(project)
@@ -48,12 +51,6 @@ impl Project {
             return Err(CoreError::Validation(
                 "el nombre del proyecto no puede estar vacío".into(),
             ));
-        }
-        if !self.path.is_absolute() {
-            return Err(CoreError::Validation(format!(
-                "la ruta del proyecto debe ser absoluta: {}",
-                self.path.display()
-            )));
         }
         if self.default_agent.trim().is_empty() {
             return Err(CoreError::Validation(
@@ -103,16 +100,6 @@ mod tests {
     fn empty_name_rejected() {
         assert!(matches!(
             Project::create(input("   "), Utc::now()),
-            Err(CoreError::Validation(_))
-        ));
-    }
-
-    #[test]
-    fn relative_path_rejected() {
-        let mut i = input("x");
-        i.path = PathBuf::from("relative/dir");
-        assert!(matches!(
-            Project::create(i, Utc::now()),
             Err(CoreError::Validation(_))
         ));
     }

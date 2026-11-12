@@ -47,3 +47,4 @@ id_type!(SessionId);
 id_type!(MilestoneId);
 id_type!(TaskId);
 id_type!(StepId);
+id_type!(RepoId);

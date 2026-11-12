@@ -398,6 +398,7 @@ mod tests {
                     milestone_id: None,
                     title: format!("t{i}"),
                     body: String::new(),
+                    repo_id: None,
                 },
                 i as i64,
                 now_utc,

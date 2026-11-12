@@ -4,7 +4,8 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use orchestator_core::CoreError;
 use orchestator_core::domain::{ActivitySegment, NewProject, Project, ProjectId, Session};
 use orchestator_core::ports::{ProjectRepo, SessionRepo};
-use orchestator_sqlite::{Db, SqliteProjectRepo, SqliteSessionRepo};
+use orchestator_core::testing::seed_repo;
+use orchestator_sqlite::{Db, SqliteProjectRepo, SqliteRepoRepo, SqliteSessionRepo};
 
 fn t(secs: i64) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 11, 8, 9, 0, 0).unwrap() + Duration::seconds(secs)
@@ -150,4 +151,32 @@ fn list_by_project_hides_failed_starts() {
     let open = session(&p, 30, 0, 0);
     repo.insert(&open).unwrap();
     assert_eq!(repo.list_by_project(&p.id, 10).unwrap(), vec![open, ok]);
+}
+
+#[test]
+fn repo_fields_roundtrip() {
+    let db: Arc<Db> = Db::open_in_memory().unwrap();
+    let projects = SqliteProjectRepo::new(db.clone());
+    let repos = SqliteRepoRepo::new(db.clone());
+    let sessions = SqliteSessionRepo::new(db);
+    let p = Project::create(
+        NewProject {
+            name: "P".into(),
+            path: std::env::temp_dir(),
+            default_agent: "shell".into(),
+            tags: vec![],
+        },
+        t(0),
+    )
+    .unwrap();
+    projects.insert(&p).unwrap();
+    let r = seed_repo(&repos, p.id, "back", std::env::temp_dir().join("back"));
+    let mut s = Session::start(p.id, "shell".into(), t(0));
+    s.repo_id = Some(r.id);
+    s.all_repos = true;
+    sessions.insert(&s).unwrap();
+    let got = sessions.find(&s.id).unwrap().unwrap();
+    assert_eq!(got.repo_id, Some(r.id));
+    assert!(got.all_repos);
+    assert_eq!(got, s);
 }

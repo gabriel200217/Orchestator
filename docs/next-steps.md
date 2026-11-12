@@ -36,20 +36,38 @@ Estado al 2026-11-12:
   `mattpocock-skills` y el setup del repo (`docs/agents/issue-tracker.md`) y ofrece instalarlo
   en una Shell. Subpestaña Pipeline en la vista de proyecto. Spec y plan en
   `docs/superpowers/specs|plans/2026-11-10-orchestator-plan8a-pipeline-steps*`. Verificado a mano.
-- Plan 8b (varios repositorios por proyecto): spec y plan escritos el 2026-11-12, **sin implementar**.
+- Plan 8b (varios repos por proyecto): en la rama `plan8b-repos`, pendiente de merge (sin push).
+  Las 13 tasks con commit el 2026-11-12 (`08c1ebd`…). Cada proyecto tiene repos sueltos (nombre +
+  ruta, tabla `repos`, migraciones 009 y 010) y cada sesión se abre en uno; el trabajo de todo el
+  proyecto abre en el primero con `--add-dir` de los demás. Git por repo con filtro, y repo
+  opcional en tareas y pasos. Falta la verificación a mano (pruebas 37–48 de la sección 1).
   Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8b-multi-repo-design.md`.
   Plan (13 tasks): `docs/superpowers/plans/2026-11-12-orchestator-plan8b-multi-repo.md`.
 
 ## 0. Retomar aquí
 
 1. Planes 1–8a en `origin/master`. Merge y push solo cuando el usuario lo pida.
-2. Siguiente: **ejecutar el plan 8b** (`docs/superpowers/plans/2026-11-12-orchestator-plan8b-multi-repo.md`),
-   empezando por la Task 1 (que crea la rama `plan8b-repos` desde `master`). Leer antes la spec.
-   Ejecución preferida por el usuario: `superpowers:executing-plans` en la misma sesión, task por
-   task; alternativa: `superpowers:subagent-driven-development`.
-   Si la rama ya existe, mirar `git log master..plan8b-repos` y seguir por la primera task sin commit.
+2. Siguiente: **verificar a mano el 8b** en la rama `plan8b-repos` (`git switch plan8b-repos`)
+   con las pruebas 37–48 de la sección 1 y, cuando el usuario lo pida, merge en `master` y push.
+   Después, **plan 8c** (roles propios + tracker MCP): empezar con `superpowers:brainstorming`.
    Cuidado: `docs/superpowers/specs/2026-11-09-orchestator-plan5-git-activity-design.md` tiene
    cambios sin commit del usuario; no tocarlo ni añadirlo a ningún commit.
+
+   Desvíos del plan 8b respecto al documento del plan:
+   - Task 2: el test `migration_008_is_the_latest` de `tests/steps.rs` pasó a `tests/repos.rs`
+     (hoy `migration_010_is_the_latest`).
+   - Task 6: `ToolService::new(repos, tools, agents, events)`: ya no recibe `projects`.
+   - Task 7: el nombre de un error de git es "Proyecto · repo" solo con varios repos activos (con
+     uno, solo el proyecto). Un proyecto entra en `by_project` si al menos un repo respondió.
+     `by_author` une commits por hash también entre proyectos.
+   - Task 9: el ⚠ del sidebar sale si la ruta de algún repo activo no existe.
+   - Task 11: "Quitar" avisa de las terminales vivas antes de confirmar; "Abrir agente" pasa
+     siempre el id del repo elegido.
+   - Task 12: helpers `stepTabTitle` (pestaña "Proyecto · repo · Paso" si el paso tiene repo y
+     hay varios) y `activeRepoFilter` (el filtro de git vuelve a "Todos los repos" si el repo se
+     archiva) en `app/src/repos.ts`, con tests. El selector de repo del paso muestra
+     "(archivado)" como el de la tarea. Con un repo filtrado sin git, el bloque dice "Este repo
+     no es un repositorio git.". La tabla por repo usa `tools`/`git-add`/`git-del`.
 3. Orden replanteado el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8a (hecho) → 8b (varios repos
    por proyecto) → 8c (roles propios + tracker MCP) → 9 (kanban) → 10 (mod de reuniones tipo
    Granola) → más agentes → Software factory (secciones 2–4).
@@ -68,6 +86,9 @@ Estado al 2026-11-12:
 ### Nota de entorno
 - `pnpm -C app tauri dev` puede fallar con "Port 1420 is already in use" si queda un Vite vivo de
   una ejecución anterior: cerrar ese `node.exe` (`vite.js`) y relanzar.
+- La base de datos de desarrollo pasará a la migración 010 al abrir la app de la rama
+  `plan8b-repos`: la 010 borra `projects.path` y una versión anterior de la app ya no podrá
+  abrirla ("creada por una versión más nueva"). Haz copia de `orchestator.db` antes de probar.
 
 ## 1. Pruebas manuales pendientes de los planes 1–2
 
@@ -132,6 +153,20 @@ Las 28 y 29 (aviso e instalación del plugin, paso `setup`) quedarán obsoletas 
 35. "Editar prompt" guarda el texto y es el que se envía al siguiente lanzamiento.
 36. Reiniciar la app con un paso "En curso": al volver, aparece "Por revisar".
 
+Pruebas del plan 8b (pendientes). Antes, copia `orchestator.db` (la migración 010 no tiene vuelta atrás):
+37. Un proyecto antiguo aparece con un repo llamado como su carpeta; sus sesiones y su git siguen igual.
+38. Añadir el repo `front` en otra carpeta: aparece el selector de repo junto al de agente y las pestañas se llaman "Proyecto · repo · Agente".
+39. Añadir una ruta ya usada o una subcarpeta de otro repo muestra el error; una carpeta hermana del mismo git se acepta.
+40. Abrir Claude Code en `front`: arranca en esa carpeta (`pwd`) y la columna Repo del historial dice `front`.
+41. Lanzar un paso sin repo con dos repos: Claude Code arranca en el primero y `/add-dir`/el contexto incluye el otro; la columna Repo dice "Todos".
+42. Activar "Los agentes ven todos los repos" y abrir en `front`: también ve el primero.
+43. Cerrar y "Continuar conversación" una sesión de `front`: continúa en `front` sin "not found".
+44. Quitar `front` con una tarea abierta asignada a él: el aviso dice "1 tarea pasará a Sin repo."; tras aceptar, la tarea queda sin repo. Con una terminal abierta en `front`, no deja quitarlo. El último repo no se puede quitar.
+45. "Mostrar archivados" → Recuperar devuelve `front` al final.
+46. Bloque Git: "Todos los repos" suma ambos y muestra la tabla por repo; elegir uno filtra. El dashboard sigue mostrando el proyecto con los totales sumados.
+47. Tareas y pasos: el selector de repo guarda el valor; el chip aparece en la fila. Un paso con repo abre la pestaña "Proyecto · repo · Paso" en ese repo.
+48. La consola no muestra errores ni violaciones de CSP.
+
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
 ## 2. Plan 6 (hecho): tareas e hitos con estados y dependencias
@@ -165,7 +200,7 @@ Los estados siguen el `triage` de mattpocock/skills y las dependencias, el "Bloc
 instalación del plugin `mattpocock-skills`. Cada paso de `DEFAULT_PIPELINE`
 (`crates/core/src/domain/steps.rs`) lanza un `/comando` del plugin.
 
-**8b (siguiente, spec y plan listos): varios repositorios por proyecto.** Decidido el 2026-11-10. Un proyecto con
+**8b (hecho en rama `plan8b-repos`, pendiente de merge): varios repositorios por proyecto.** Decidido el 2026-11-10. Un proyecto con
 back/front o microservicios necesita una instancia (terminales, agentes, git) por repo. Va antes de
 los roles para que tareas, pasos, MCP y kanban nazcan sabiendo a qué repo pertenecen.
 - Hoy el proyecto tiene una sola ruta (`Project.path`, `crates/core/src/domain/project.rs`). Pasa a

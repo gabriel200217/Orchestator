@@ -10,14 +10,15 @@ use orchestator_core::events::EventBus;
 use orchestator_core::ports::{Clock, SessionRepo, SystemClock};
 use orchestator_core::registry::AgentRegistry;
 use orchestator_core::services::{
-    DashboardService, GitDeps, GitService, ProjectService, SessionDeps, SessionService, StepDeps,
-    StepService, TaskDeps, TaskService, TelemetryService, ToolService,
+    DashboardService, GitDeps, GitService, ProjectService, RepoDeps, RepoService, SessionDeps,
+    SessionService, StepDeps, StepService, TaskDeps, TaskService, TelemetryService, ToolService,
 };
 use orchestator_git::GitCli;
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
-    Db, SqliteActivityRepo, SqliteMilestoneRepo, SqliteProjectRepo, SqliteSessionPendingRepo,
-    SqliteSessionRepo, SqliteStepRepo, SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
+    Db, SqliteActivityRepo, SqliteMilestoneRepo, SqliteProjectRepo, SqliteRepoRepo,
+    SqliteSessionPendingRepo, SqliteSessionRepo, SqliteStepRepo, SqliteTaskRepo,
+    SqliteToolCallRepo, SqliteUsageRepo,
 };
 
 pub const IDLE_MINUTES: i64 = 5;
@@ -27,6 +28,7 @@ pub const PRICING_FILE: &str = "pricing.toml";
 pub struct AppState {
     pub dashboard: DashboardService,
     pub projects: ProjectService,
+    pub repos: RepoService,
     pub sessions: Arc<SessionService>,
     pub agents: Arc<AgentRegistry>,
     pub telemetry: Arc<TelemetryService>,
@@ -49,6 +51,7 @@ impl AppState {
         let task_repo = Arc::new(SqliteTaskRepo::new(db.clone()));
         let milestone_repo = Arc::new(SqliteMilestoneRepo::new(db.clone()));
         let step_repo = Arc::new(SqliteStepRepo::new(db.clone()));
+        let repo_repo = Arc::new(SqliteRepoRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
@@ -56,6 +59,7 @@ impl AppState {
         let git = GitService::new(GitDeps {
             vcs: Arc::new(GitCli::new()),
             projects: project_repo.clone(),
+            repos: repo_repo.clone(),
             sessions: session_repo.clone(),
             pending: pending_repo,
             clock: clock.clone(),
@@ -64,7 +68,8 @@ impl AppState {
         git.subscribe(&events);
         let steps = Arc::new(StepService::new(StepDeps {
             projects: project_repo.clone(),
-            steps: step_repo,
+            steps: step_repo.clone(),
+            repos: repo_repo.clone(),
             clock: clock.clone(),
             events: events.clone(),
         }));
@@ -86,7 +91,7 @@ impl AppState {
         agents.register(Arc::new(ClaudeCodeAgent::new(claude_root)))?;
         let agents = Arc::new(agents);
         let tools = Arc::new(ToolService::new(
-            project_repo.clone(),
+            repo_repo.clone(),
             tool_repo,
             agents.clone(),
             events.clone(),
@@ -94,6 +99,7 @@ impl AppState {
 
         let sessions = SessionService::new(SessionDeps {
             projects: project_repo.clone(),
+            repos: repo_repo.clone(),
             sessions: session_repo,
             agents: agents.clone(),
             pty: Arc::new(PortablePtySpawner),
@@ -103,11 +109,21 @@ impl AppState {
             events: events.clone(),
         });
 
+        let repos = RepoService::new(RepoDeps {
+            projects: project_repo.clone(),
+            repos: repo_repo.clone(),
+            tasks: task_repo.clone(),
+            steps: step_repo,
+            live: sessions.clone(),
+            events: events.clone(),
+        });
+
         Ok(Self {
             tasks: TaskService::new(TaskDeps {
                 projects: project_repo.clone(),
                 milestones: milestone_repo,
                 tasks: task_repo.clone(),
+                repos: repo_repo.clone(),
                 clock: clock.clone(),
                 events: events.clone(),
             }),
@@ -116,7 +132,8 @@ impl AppState {
                 activity_repo,
                 task_repo.clone(),
             ),
-            projects: ProjectService::new(project_repo, clock),
+            projects: ProjectService::new(project_repo, repo_repo, clock),
+            repos,
             sessions,
             agents,
             telemetry,
@@ -131,7 +148,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orchestator_core::domain::NewProject;
+    use orchestator_core::domain::{NewProject, NewRepo};
 
     #[test]
     fn init_creates_db_pricing_and_registers_agents() {
@@ -167,7 +184,10 @@ mod tests {
         assert!(agents[1].has_telemetry && !agents[0].has_telemetry);
         assert_eq!(state.tools.backfill().unwrap(), 0);
         // La carpeta temporal no es un repo: todo "sin git", sin errores.
-        let report = state.git.git_stats(&chrono::Local::now(), 7, None).unwrap();
+        let report = state
+            .git
+            .git_stats(&chrono::Local::now(), 7, None, None)
+            .unwrap();
         assert!(report.by_project.is_empty() && report.errors.is_empty());
         assert_eq!(report.without_repo, 1);
         let tasks = state
@@ -187,5 +207,37 @@ mod tests {
             9
         );
         state.git.drain();
+    }
+
+    #[test]
+    fn project_has_one_repo_and_can_add_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::init(dir.path()).unwrap();
+        let p = state
+            .projects
+            .create(NewProject {
+                name: "P".into(),
+                path: dir.path().join("back"),
+                default_agent: "shell".into(),
+                tags: vec![],
+            })
+            .unwrap();
+        assert_eq!(state.repos.list(&p.id, false).unwrap().len(), 1);
+        state
+            .repos
+            .add(NewRepo {
+                project_id: p.id,
+                name: "front".into(),
+                path: dir.path().join("front"),
+            })
+            .unwrap();
+        let names: Vec<String> = state
+            .repos
+            .list(&p.id, false)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, vec!["back", "front"]);
     }
 }

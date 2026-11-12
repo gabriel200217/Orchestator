@@ -19,6 +19,8 @@ export interface TerminalTab {
   prompt: string | null;
   /** Paso del pipeline que lanzó la pestaña. */
   stepId: string | null;
+  /** Repo donde se abre (null = el primero, o todo el proyecto en pasos). */
+  repoId: string | null;
   /** Texto que se escribe en la terminal en cuanto arranca (instalación de skills). */
   initialInput: string | null;
 }
@@ -71,7 +73,7 @@ export function TerminalPane({ tab, active, onStarted, onExit }: Props) {
 
     if (tab.initialInput) pending.push(tab.initialInput);
     api
-      .startSession(tab.projectId, tab.agentId, tab.resumeFrom, tab.prompt, tab.stepId, term.cols, term.rows, channel)
+      .startSession(tab.projectId, tab.agentId, tab.resumeFrom, tab.prompt, tab.stepId, tab.repoId, term.cols, term.rows, channel)
       .then((s) => {
         if (disposed) {
           api.closeSession(s.id).catch(() => {});

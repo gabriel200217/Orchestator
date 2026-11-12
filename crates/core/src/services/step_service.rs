@@ -4,16 +4,18 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Utc};
 
 use crate::domain::{
-    LaunchPlan, ProjectId, ProjectPipeline, Session, SessionId, Step, StepId, StepView, blocked_by,
-    instantiate_pipeline,
+    LaunchPlan, ProjectId, ProjectPipeline, RepoId, Session, SessionId, Step, StepId, StepView,
+    blocked_by, instantiate_pipeline,
 };
 use crate::events::{DomainEvent, EventBus};
-use crate::ports::{Clock, ProjectRepo, StepRepo};
+use crate::ports::{Clock, ProjectRepo, RepoRepo, StepRepo};
+use crate::services::check_assignable_repo;
 use crate::{CoreError, CoreResult};
 
 pub struct StepDeps {
     pub projects: Arc<dyn ProjectRepo>,
     pub steps: Arc<dyn StepRepo>,
+    pub repos: Arc<dyn RepoRepo>,
     pub clock: Arc<dyn Clock>,
     pub events: Arc<EventBus>,
 }
@@ -108,6 +110,7 @@ impl StepService {
             project_id: step.project_id,
             agent_id: step.agent_id,
             prompt: step.prompt,
+            repo_id: step.repo_id,
         })
     }
 
@@ -121,6 +124,17 @@ impl StepService {
         self.deps.steps.update(&step)?;
         self.changed(step.project_id);
         Ok(step)
+    }
+
+    /// Repo donde se lanza el paso (`None` = todo el proyecto).
+    pub fn set_repo(&self, id: &StepId, repo_id: Option<RepoId>) -> CoreResult<Step> {
+        let step = self.step(id)?;
+        check_assignable_repo(self.deps.repos.as_ref(), &step.project_id, repo_id)?;
+        self.mutate(id, |s, now| {
+            s.repo_id = repo_id;
+            s.updated_at = now;
+            Ok(())
+        })
     }
 
     pub fn set_prompt(&self, id: &StepId, prompt: &str) -> CoreResult<Step> {
@@ -209,13 +223,16 @@ impl StepService {
 mod tests {
     use super::*;
     use crate::domain::{NewProject, Project, StepStatus};
-    use crate::testing::{EventLog, FakeClock, InMemoryProjectRepo, InMemoryStepRepo};
+    use crate::testing::{
+        EventLog, FakeClock, InMemoryProjectRepo, InMemoryRepoRepo, InMemoryStepRepo, seed_repo,
+    };
 
     struct Fx {
         svc: Arc<StepService>,
         bus: Arc<EventBus>,
         log: EventLog,
         projects: Arc<InMemoryProjectRepo>,
+        repos: Arc<InMemoryRepoRepo>,
         pid: ProjectId,
         now: DateTime<Utc>,
     }
@@ -237,9 +254,11 @@ mod tests {
         let bus = Arc::new(EventBus::new());
         let log = EventLog::default();
         log.attach(&bus);
+        let repos = Arc::new(InMemoryRepoRepo::default());
         let svc = Arc::new(StepService::new(StepDeps {
             projects: projects.clone(),
             steps: Arc::new(InMemoryStepRepo::default()),
+            repos: repos.clone(),
             clock: Arc::new(FakeClock::new(now)),
             events: bus.clone(),
         }));
@@ -249,6 +268,7 @@ mod tests {
             bus,
             log,
             projects,
+            repos,
             pid: p.id,
             now,
         }
@@ -444,5 +464,50 @@ mod tests {
         f.svc.recover().unwrap();
         assert_eq!(f.status(0), StepStatus::Review);
         assert_eq!(f.changes(), before + 1);
+    }
+
+    #[test]
+    fn set_repo_and_launch_plan_carry_repo() {
+        let f = fx();
+        let r = seed_repo(
+            f.repos.as_ref(),
+            f.pid,
+            "front",
+            std::env::temp_dir().join("s-front"),
+        );
+        let p = f.svc.create_default(&f.pid, true).unwrap();
+        let first = p
+            .steps
+            .iter()
+            .find(|s| s.blocked_by.is_empty() && s.step.status == StepStatus::Pending)
+            .unwrap()
+            .step
+            .id;
+        assert_eq!(f.svc.prepare_launch(&first).unwrap().repo_id, None);
+        let before = f.changes();
+        assert_eq!(
+            f.svc.set_repo(&first, Some(r.id)).unwrap().repo_id,
+            Some(r.id)
+        );
+        assert_eq!(f.changes(), before + 1);
+        assert_eq!(f.svc.prepare_launch(&first).unwrap().repo_id, Some(r.id));
+        let foreign = seed_repo(
+            f.repos.as_ref(),
+            ProjectId::new(),
+            "x",
+            std::env::temp_dir().join("s-x"),
+        );
+        assert_eq!(
+            f.svc.set_repo(&first, Some(foreign.id)).unwrap_err(),
+            CoreError::Validation("el repo es de otro proyecto".into())
+        );
+        let mut archived = r.clone();
+        archived.archived = true;
+        f.repos.update(&archived).unwrap();
+        assert_eq!(
+            f.svc.set_repo(&first, Some(r.id)).unwrap_err(),
+            CoreError::Validation("el repo 'front' está archivado".into())
+        );
+        assert_eq!(f.svc.set_repo(&first, None).unwrap().repo_id, None);
     }
 }

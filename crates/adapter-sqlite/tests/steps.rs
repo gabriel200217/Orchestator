@@ -6,8 +6,9 @@ use orchestator_core::domain::{
     NewProject, Project, ProjectId, Session, SessionId, StepStatus, instantiate_pipeline,
 };
 use orchestator_core::ports::{ProjectRepo, SessionRepo, StepRepo};
+use orchestator_core::testing::seed_repo;
 use orchestator_sqlite::{
-    Db, SqliteProjectRepo, SqliteSessionRepo, SqliteStepRepo, latest_version,
+    Db, SqliteProjectRepo, SqliteRepoRepo, SqliteSessionRepo, SqliteStepRepo,
 };
 
 /// Como `SystemClock`: SQLite guarda epoch ms.
@@ -34,11 +35,6 @@ fn setup() -> (Arc<Db>, SqliteStepRepo, ProjectId) {
     let db: Arc<Db> = Db::open_in_memory().unwrap();
     let pid = project(&db);
     (db.clone(), SqliteStepRepo::new(db), pid)
-}
-
-#[test]
-fn migration_008_is_the_latest() {
-    assert_eq!(latest_version(), 8);
 }
 
 #[test]
@@ -120,4 +116,18 @@ fn sessions_keep_the_step_that_launched_them() {
         Some(steps[2].id)
     );
     assert_eq!(sessions.find(&plain.id).unwrap().unwrap().step_id, None);
+}
+
+#[test]
+fn step_repo_id_roundtrips_on_update() {
+    let (db, repo, pid) = setup();
+    let repos = SqliteRepoRepo::new(db);
+    let front = seed_repo(&repos, pid, "front", std::env::temp_dir().join("front"));
+    let (steps, deps) = instantiate_pipeline(pid, true, now());
+    repo.insert_pipeline(&steps, &deps).unwrap();
+    let mut s = repo.get(&steps[2].id).unwrap().unwrap();
+    assert_eq!(s.repo_id, None);
+    s.repo_id = Some(front.id);
+    repo.update(&s).unwrap();
+    assert_eq!(repo.get(&s.id).unwrap().unwrap().repo_id, Some(front.id));
 }

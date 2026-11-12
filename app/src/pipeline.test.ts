@@ -14,6 +14,7 @@ function step(id: string, title: string, status: StepStatus, blockedBy: string[]
     position: 0,
     lastSessionId: null,
     updatedAt: "2026-11-10T00:00:00Z",
+    repoId: null,
     blockedBy,
   };
 }

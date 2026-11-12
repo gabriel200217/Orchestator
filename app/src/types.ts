@@ -1,17 +1,43 @@
 export interface Project {
   id: string;
   name: string;
-  path: string;
   defaultAgent: string;
   tags: string[];
   createdAt: string;
   archived: boolean;
+  /** Las sesiones en un repo concreto también ven los demás. */
+  agentsSeeAllRepos: boolean;
+}
+export interface Repo {
+  id: string;
+  projectId: string;
+  name: string;
+  path: string;
+  position: number;
+  archived: boolean;
+}
+export interface RepoDto extends Repo {
+  /** La carpeta existe en disco. */
+  exists: boolean;
+}
+export interface NewRepo {
+  projectId: string;
+  /** Vacío = el nombre de la carpeta. */
+  name: string;
+  path: string;
+}
+export interface ArchiveImpact {
+  openTasks: number;
+  openSteps: number;
+  liveSessions: number;
 }
 export interface ProjectDto extends Project {
-  pathExists: boolean;
+  /** Todos los repos (archivados incluidos), por posición. */
+  repos: RepoDto[];
 }
 export interface NewProject {
   name: string;
+  /** Ruta del primer repo. */
   path: string;
   defaultAgent: string;
   tags: string[];
@@ -33,6 +59,10 @@ export interface Session {
   exitCode: number | null;
   resumedFrom: string | null;
   stepId: string | null;
+  /** Repo usado como cwd. */
+  repoId: string | null;
+  /** Se lanzó viendo todos los repos del proyecto. */
+  allRepos: boolean;
 }
 export interface TimeTotals {
   totalSecs: number;
@@ -127,9 +157,15 @@ export interface SessionGit {
   commits: GitStats[];
   pending: LineDelta | null;
 }
+export interface RepoGit extends GitTotals {
+  repoId: string;
+  name: string;
+}
 export interface ProjectGit extends GitTotals {
   projectId: string;
   name: string;
+  /** Repos con commits en el rango. */
+  repos: RepoGit[];
 }
 export interface ProjectGitError {
   projectId: string;
@@ -170,6 +206,8 @@ export interface Task {
   position: number;
   createdAt: string;
   doneAt: string | null;
+  /** null = todo el proyecto. */
+  repoId: string | null;
 }
 export interface TaskView extends Task {
   dependsOn: string[];
@@ -185,6 +223,7 @@ export interface NewTask {
   milestoneId: string | null;
   title: string;
   body: string;
+  repoId: string | null;
 }
 export interface TaskPatch {
   id: string;
@@ -192,6 +231,7 @@ export interface TaskPatch {
   body: string;
   milestoneId: string | null;
   assignee: Assignee | null;
+  repoId: string | null;
 }
 export interface NewMilestone {
   projectId: string;
@@ -219,6 +259,8 @@ export interface Step {
   position: number;
   lastSessionId: string | null;
   updatedAt: string;
+  /** null = todo el proyecto. */
+  repoId: string | null;
 }
 export interface StepView extends Step {
   /** Dependencias todavía no hechas ni saltadas. */
@@ -232,6 +274,8 @@ export interface LaunchPlan {
   projectId: string;
   agentId: string;
   prompt: string;
+  /** null = todo el proyecto. */
+  repoId: string | null;
 }
 export interface SkillsStatus {
   plugin: boolean;

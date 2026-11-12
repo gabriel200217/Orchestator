@@ -5,14 +5,14 @@ use chrono::{DateTime, TimeZone};
 use crate::domain::periods::day_range;
 use crate::domain::{ProjectId, SessionId, ToolStats, aggregate_tools};
 use crate::events::{DomainEvent, EventBus};
-use crate::ports::{ProjectRepo, TelemetryCtx, ToolCallRepo};
+use crate::ports::{RepoRepo, TelemetryCtx, ToolCallRepo};
 use crate::registry::AgentRegistry;
-use crate::services::DASHBOARD_RANGES;
+use crate::services::{DASHBOARD_RANGES, session_repo};
 use crate::{CoreError, CoreResult};
 
 /// Consultas de herramientas y relleno único del histórico desde los transcripts.
 pub struct ToolService {
-    projects: Arc<dyn ProjectRepo>,
+    repos: Arc<dyn RepoRepo>,
     tools: Arc<dyn ToolCallRepo>,
     agents: Arc<AgentRegistry>,
     events: Arc<EventBus>,
@@ -20,13 +20,13 @@ pub struct ToolService {
 
 impl ToolService {
     pub fn new(
-        projects: Arc<dyn ProjectRepo>,
+        repos: Arc<dyn RepoRepo>,
         tools: Arc<dyn ToolCallRepo>,
         agents: Arc<AgentRegistry>,
         events: Arc<EventBus>,
     ) -> Self {
         Self {
-            projects,
+            repos,
             tools,
             agents,
             events,
@@ -61,17 +61,18 @@ impl ToolService {
         let mut filled = 0;
         let mut last = None;
         for session in self.tools.unscanned_sessions()? {
-            let project = match self.projects.get(&session.project_id) {
-                Ok(p) => p,
+            // El transcript está bajo el cwd de la sesión, aunque su repo esté archivado.
+            let repo = match session_repo(self.repos.as_ref(), &session) {
+                Ok(r) => r,
                 Err(e) => {
                     eprintln!("relleno de herramientas: sesión {}: {e}", session.id);
                     continue;
                 }
             };
-            let source = match (self.agents.get(&session.agent_id), project) {
-                (Some(agent), Some(project)) => agent.telemetry(&TelemetryCtx {
+            let source = match (self.agents.get(&session.agent_id), repo) {
+                (Some(agent), Some(repo)) => agent.telemetry(&TelemetryCtx {
                     session_id: session.id,
-                    project_path: project.path.clone(),
+                    cwd: repo.path,
                 }),
                 _ => None,
             };
@@ -117,7 +118,6 @@ mod tests {
     }
 
     fn fx() -> Fx {
-        let projects = Arc::new(InMemoryProjectRepo::default());
         let project = Project::create(
             NewProject {
                 name: "Demo".into(),
@@ -128,7 +128,8 @@ mod tests {
             Utc::now(),
         )
         .unwrap();
-        projects.insert(&project).unwrap();
+        let repos = Arc::new(InMemoryRepoRepo::default());
+        seed_repo(repos.as_ref(), project.id, "demo", std::env::temp_dir());
         let tel = FakeTelemetry::default();
         let mut agents = AgentRegistry::new();
         agents
@@ -144,7 +145,7 @@ mod tests {
         let log = EventLog::default();
         log.attach(&events);
         Fx {
-            svc: ToolService::new(projects, tools.clone(), Arc::new(agents), events),
+            svc: ToolService::new(repos, tools.clone(), Arc::new(agents), events),
             tools,
             tel,
             log,

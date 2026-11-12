@@ -6,7 +6,10 @@ use orchestator_core::domain::{
     TaskStatus,
 };
 use orchestator_core::ports::{MilestoneRepo, ProjectRepo, TaskRepo};
-use orchestator_sqlite::{Db, SqliteMilestoneRepo, SqliteProjectRepo, SqliteTaskRepo};
+use orchestator_core::testing::seed_repo;
+use orchestator_sqlite::{
+    Db, SqliteMilestoneRepo, SqliteProjectRepo, SqliteRepoRepo, SqliteTaskRepo,
+};
 
 /// Como `SystemClock`: SQLite guarda epoch ms.
 fn now() -> DateTime<Utc> {
@@ -60,6 +63,7 @@ impl Fx {
                 milestone_id: milestone.map(|m| m.id),
                 title: title.into(),
                 body: "cuerpo\nlínea 2".into(),
+                repo_id: None,
             },
             position,
             now(),
@@ -182,4 +186,44 @@ fn progress_by_project_counts_done_and_excludes_wontfix() {
             }
         )]
     );
+}
+
+#[test]
+fn task_repo_id_roundtrips_on_insert_and_update() {
+    let db: Arc<Db> = Db::open_in_memory().unwrap();
+    let p = Project::create(
+        NewProject {
+            name: "Demo".into(),
+            path: std::env::temp_dir(),
+            default_agent: "shell".into(),
+            tags: vec![],
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    SqliteProjectRepo::new(db.clone()).insert(&p).unwrap();
+    let repos = SqliteRepoRepo::new(db.clone());
+    let back = seed_repo(&repos, p.id, "back", std::env::temp_dir().join("back"));
+    let front = seed_repo(&repos, p.id, "front", std::env::temp_dir().join("front"));
+    let tasks = SqliteTaskRepo::new(db);
+    let mut t = Task::create(
+        NewTask {
+            project_id: p.id,
+            milestone_id: None,
+            title: "a".into(),
+            body: String::new(),
+            repo_id: Some(back.id),
+        },
+        0,
+        now(),
+    )
+    .unwrap();
+    tasks.insert(&t).unwrap();
+    assert_eq!(tasks.get(&t.id).unwrap().unwrap().repo_id, Some(back.id));
+    t.repo_id = Some(front.id);
+    tasks.update(&t).unwrap();
+    assert_eq!(tasks.get(&t.id).unwrap().unwrap().repo_id, Some(front.id));
+    t.repo_id = None;
+    tasks.update(&t).unwrap();
+    assert_eq!(tasks.get(&t.id).unwrap().unwrap().repo_id, None);
 }

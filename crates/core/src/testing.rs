@@ -76,7 +76,8 @@ impl ProjectRepo for InMemoryProjectRepo {
 }
 
 /// Agente que devuelve siempre `program` sin tocar el sistema de archivos.
-/// Sus argumentos reflejan el `LaunchCtx`: `--session <id> [--resume <prev>] [--prompt <p>]`.
+/// Sus argumentos reflejan el `LaunchCtx`:
+/// `[--add-dir <d>]… --session <id> [--resume <prev>] [--prompt <p>]`.
 pub struct StaticAgent {
     pub id: String,
     pub program: String,
@@ -121,8 +122,12 @@ impl AgentAdapter for StaticAgent {
     fn name(&self) -> &str {
         &self.id
     }
-    fn command(&self, project: &Project, ctx: &LaunchCtx) -> CoreResult<CommandSpec> {
-        let mut args = vec!["--session".to_string(), ctx.session_id.to_string()];
+    fn command(&self, _project: &Project, ctx: &LaunchCtx) -> CoreResult<CommandSpec> {
+        let mut args = Vec::new();
+        for d in &ctx.extra_dirs {
+            args.extend(["--add-dir".to_string(), d.to_string_lossy().into_owned()]);
+        }
+        args.extend(["--session".to_string(), ctx.session_id.to_string()]);
         if let Some(prev) = ctx.resume_from {
             args.extend(["--resume".to_string(), prev.to_string()]);
         }
@@ -132,14 +137,14 @@ impl AgentAdapter for StaticAgent {
         Ok(CommandSpec {
             program: self.program.clone(),
             args,
-            cwd: project.path.clone(),
+            cwd: ctx.cwd.clone(),
             env: vec![],
         })
     }
     fn supports_resume(&self) -> bool {
         self.resumable
     }
-    fn has_conversation(&self, _project: &Project, session_id: SessionId) -> bool {
+    fn has_conversation(&self, _cwd: &Path, session_id: SessionId) -> bool {
         !self.empty.lock().unwrap().contains(&session_id)
     }
     fn telemetry(&self, _ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {
@@ -685,12 +690,14 @@ pub fn commit(hash: &str, email: &str, ts: DateTime<Utc>, files: &[(&str, u64, u
 }
 
 /// VCS controlado por el test. `pending` devuelve las fotos encoladas en orden
-/// (vacía si no quedan). Cuenta las llamadas a `pending`.
+/// (vacía si no quedan): primero las de esa ruta y luego las globales. Los commits
+/// sin ruta valen para cualquier ruta. Cuenta las llamadas a `pending`.
 #[derive(Default)]
 pub struct FakeVcs {
     repos: Mutex<HashSet<PathBuf>>,
-    commits: Mutex<Vec<Commit>>,
+    commits: Mutex<Vec<(Option<PathBuf>, Commit)>>,
     snapshots: Mutex<VecDeque<PendingSnapshot>>,
+    snapshots_at: Mutex<HashMap<PathBuf, VecDeque<PendingSnapshot>>>,
     pending_calls: AtomicUsize,
     unavailable: AtomicBool,
     fail_commits: AtomicBool,
@@ -702,10 +709,26 @@ impl FakeVcs {
         self.repos.lock().unwrap().insert(path.to_path_buf());
     }
     pub fn push_commit(&self, c: Commit) {
-        self.commits.lock().unwrap().push(c);
+        self.commits.lock().unwrap().push((None, c));
+    }
+    /// Commit que solo ve `path`.
+    pub fn push_commit_at(&self, path: &Path, c: Commit) {
+        self.commits
+            .lock()
+            .unwrap()
+            .push((Some(path.to_path_buf()), c));
     }
     pub fn push_pending(&self, s: PendingSnapshot) {
         self.snapshots.lock().unwrap().push_back(s);
+    }
+    /// Foto que solo devuelve `pending(path)`.
+    pub fn push_pending_at(&self, path: &Path, s: PendingSnapshot) {
+        self.snapshots_at
+            .lock()
+            .unwrap()
+            .entry(path.to_path_buf())
+            .or_default()
+            .push_back(s);
     }
     pub fn set_unavailable(&self) {
         self.unavailable.store(true, Ordering::SeqCst);
@@ -730,7 +753,7 @@ impl VcsProvider for FakeVcs {
     }
     fn commits(
         &self,
-        _path: &Path,
+        path: &Path,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> CoreResult<Vec<Commit>> {
@@ -742,14 +765,23 @@ impl VcsProvider for FakeVcs {
             .lock()
             .unwrap()
             .iter()
-            .filter(|c| c.ts >= from && c.ts < to)
-            .cloned()
+            .filter(|(p, c)| p.as_deref().is_none_or(|p| p == path) && c.ts >= from && c.ts < to)
+            .map(|(_, c)| c.clone())
             .collect())
     }
-    fn pending(&self, _path: &Path) -> CoreResult<PendingSnapshot> {
+    fn pending(&self, path: &Path) -> CoreResult<PendingSnapshot> {
         self.pending_calls.fetch_add(1, Ordering::SeqCst);
         if self.fail_pending.swap(false, Ordering::SeqCst) {
             return Err(CoreError::Vcs("diff roto".into()));
+        }
+        if let Some(s) = self
+            .snapshots_at
+            .lock()
+            .unwrap()
+            .get_mut(path)
+            .and_then(VecDeque::pop_front)
+        {
+            return Ok(s);
         }
         Ok(self
             .snapshots
@@ -805,6 +837,24 @@ mod git_fake_tests {
         vcs.push_pending([("a.rs".to_string(), (1, 0))].into());
         assert_eq!(vcs.pending(&dir).unwrap().len(), 1);
         assert!(vcs.pending(&dir).unwrap().is_empty());
+        let other = dir.join("otro");
+        vcs.push_commit_at(&other, commit("3", "a@x", t0, &[]));
+        assert_eq!(
+            vcs.commits(&other, t0, t0 + Duration::seconds(1))
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            vcs.commits(&dir, t0, t0 + Duration::seconds(1))
+                .unwrap()
+                .len(),
+            1
+        );
+        vcs.push_pending([("g.rs".to_string(), (1, 0))].into());
+        vcs.push_pending_at(&other, [("o.rs".to_string(), (2, 0))].into());
+        assert!(vcs.pending(&other).unwrap().contains_key("o.rs"));
+        assert!(vcs.pending(&other).unwrap().contains_key("g.rs"));
         vcs.set_unavailable();
         assert_eq!(
             vcs.is_repo(&dir),
@@ -1018,6 +1068,7 @@ mod task_store_tests {
             milestone_id: Some(m.id),
             title: title.into(),
             body: String::new(),
+            repo_id: None,
         };
         let a = Task::create(new("a"), 0, now).unwrap();
         let b = Task::create(new("b"), 1, now).unwrap();
@@ -1159,4 +1210,154 @@ mod step_store_tests {
         assert_eq!(repo.get(&s.id).unwrap().unwrap().status, StepStatus::Review);
         assert!(repo.reset_in_progress(now).unwrap().is_empty());
     }
+}
+
+// ---------------------------------------------------------------- Repos
+
+use crate::domain::{NewRepo, Repo, RepoId};
+use crate::ports::RepoRepo;
+
+#[derive(Default)]
+pub struct InMemoryRepoRepo {
+    items: Mutex<Vec<Repo>>,
+}
+
+impl RepoRepo for InMemoryRepoRepo {
+    fn insert(&self, repo: &Repo) -> CoreResult<()> {
+        self.items.lock().unwrap().push(repo.clone());
+        Ok(())
+    }
+    fn update(&self, repo: &Repo) -> CoreResult<()> {
+        let mut items = self.items.lock().unwrap();
+        let slot = items
+            .iter_mut()
+            .find(|r| r.id == repo.id)
+            .ok_or_else(|| CoreError::NotFound(format!("repo {}", repo.id)))?;
+        *slot = repo.clone();
+        Ok(())
+    }
+    fn get(&self, id: &RepoId) -> CoreResult<Option<Repo>> {
+        Ok(self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.id == *id)
+            .cloned())
+    }
+    fn list(&self, project_id: &ProjectId, include_archived: bool) -> CoreResult<Vec<Repo>> {
+        let mut out: Vec<Repo> = self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.project_id == *project_id && (include_archived || !r.archived))
+            .cloned()
+            .collect();
+        out.sort_by_key(|r| r.position);
+        Ok(out)
+    }
+    fn list_all_active(&self) -> CoreResult<Vec<Repo>> {
+        Ok(self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| !r.archived)
+            .cloned()
+            .collect())
+    }
+    fn swap_positions(&self, a: &RepoId, b: &RepoId) -> CoreResult<()> {
+        let mut items = self.items.lock().unwrap();
+        let pa = items
+            .iter()
+            .position(|r| r.id == *a)
+            .ok_or_else(|| CoreError::NotFound(format!("repo {a}")))?;
+        let pb = items
+            .iter()
+            .position(|r| r.id == *b)
+            .ok_or_else(|| CoreError::NotFound(format!("repo {b}")))?;
+        let tmp = items[pa].position;
+        items[pa].position = items[pb].position;
+        items[pb].position = tmp;
+        Ok(())
+    }
+}
+
+/// Crea y guarda un repo al final del proyecto. Para tests.
+pub fn seed_repo(repos: &dyn RepoRepo, project_id: ProjectId, name: &str, path: PathBuf) -> Repo {
+    let position = repos
+        .list(&project_id, true)
+        .unwrap()
+        .last()
+        .map_or(0, |r| r.position + 1);
+    let repo = Repo::create(
+        NewRepo {
+            project_id,
+            name: name.into(),
+            path,
+        },
+        position,
+    )
+    .unwrap();
+    repos.insert(&repo).unwrap();
+    repo
+}
+
+#[cfg(test)]
+mod repo_fake_tests {
+    use super::*;
+
+    #[test]
+    fn list_orders_by_position_and_filters_archived() {
+        let repos = InMemoryRepoRepo::default();
+        let pid = ProjectId::new();
+        let a = seed_repo(&repos, pid, "a", std::env::temp_dir().join("a"));
+        let mut b = seed_repo(&repos, pid, "b", std::env::temp_dir().join("b"));
+        repos.swap_positions(&a.id, &b.id).unwrap();
+        let names: Vec<String> = repos
+            .list(&pid, false)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, vec!["b", "a"]);
+        b.archived = true;
+        b.position = 0;
+        repos.update(&b).unwrap();
+        assert_eq!(repos.list(&pid, false).unwrap().len(), 1);
+        assert_eq!(repos.list(&pid, true).unwrap().len(), 2);
+        assert_eq!(repos.list_all_active().unwrap().len(), 1);
+    }
+}
+
+/// Contador de terminales vivas fijo.
+pub struct FixedLive(pub usize);
+
+impl crate::services::LiveSessionCounter for FixedLive {
+    fn live_in_repo(&self, _repo_id: &RepoId) -> usize {
+        self.0
+    }
+}
+
+/// Crea y guarda un proyecto con su primer repo en `path`. Para tests.
+pub fn seed_project(
+    projects: &dyn ProjectRepo,
+    repos: &dyn RepoRepo,
+    name: &str,
+    path: PathBuf,
+) -> (Project, Repo) {
+    let project = Project::create(
+        crate::domain::NewProject {
+            name: name.into(),
+            path: path.clone(),
+            default_agent: "shell".into(),
+            tags: vec![],
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    projects.insert(&project).unwrap();
+    let repo = seed_repo(repos, project.id, "", path);
+    (project, repo)
 }

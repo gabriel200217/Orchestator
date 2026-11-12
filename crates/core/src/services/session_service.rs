@@ -1,20 +1,24 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::domain::{ActivitySegment, ProjectId, Session, SessionId, StepId};
+use crate::domain::{
+    ActivitySegment, Project, ProjectId, Repo, RepoId, Session, SessionId, StepId,
+};
 use crate::events::{DomainEvent, EventBus};
 use crate::ports::{
-    Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, SessionRepo,
-    TelemetryCtx,
+    Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, RepoRepo,
+    SessionRepo, TelemetryCtx,
 };
 use crate::registry::AgentRegistry;
-use crate::services::{ActivityTracker, TelemetryService};
+use crate::services::{ActivityTracker, TelemetryService, session_repo};
 use crate::{CoreError, CoreResult};
 
 pub struct SessionDeps {
     pub projects: Arc<dyn ProjectRepo>,
+    pub repos: Arc<dyn RepoRepo>,
     pub sessions: Arc<dyn SessionRepo>,
     pub agents: Arc<AgentRegistry>,
     pub pty: Arc<dyn PtySpawner>,
@@ -33,6 +37,9 @@ pub struct LaunchOptions {
     pub prompt: Option<String>,
     /// Paso del pipeline que lanza la sesión.
     pub step_id: Option<StepId>,
+    /// Repo donde se abre. `None` = el primero; con `step_id`, todo el proyecto.
+    /// Se ignora al continuar (se usa el repo de la sesión original).
+    pub repo_id: Option<RepoId>,
 }
 
 struct LiveSession {
@@ -76,7 +83,7 @@ impl SessionService {
     fn saved_conversation(
         &self,
         agent: &dyn crate::ports::AgentAdapter,
-        project: &crate::domain::Project,
+        cwd: &std::path::Path,
         from: SessionId,
     ) -> CoreResult<SessionId> {
         let mut seen = std::collections::HashSet::new();
@@ -85,7 +92,7 @@ impl SessionService {
             if !seen.insert(id) {
                 break;
             }
-            if agent.has_conversation(project, id) {
+            if agent.has_conversation(cwd, id) {
                 return Ok(id);
             }
             current = self.deps.sessions.find(&id)?.and_then(|s| s.resumed_from);
@@ -93,6 +100,48 @@ impl SessionService {
         Err(CoreError::Validation(
             "No hay conversación guardada que continuar".into(),
         ))
+    }
+
+    /// Repo y `all_repos` de un lanzamiento nuevo (sin `resume_from`).
+    fn launch_repo(&self, project: &Project, opts: &LaunchOptions) -> CoreResult<(Repo, bool)> {
+        let repo = match opts.repo_id {
+            Some(id) => {
+                let repo = self
+                    .deps
+                    .repos
+                    .get(&id)?
+                    .ok_or_else(|| CoreError::NotFound(format!("repo {id}")))?;
+                if repo.project_id != project.id {
+                    return Err(CoreError::Validation("el repo es de otro proyecto".into()));
+                }
+                repo
+            }
+            None => self
+                .deps
+                .repos
+                .list(&project.id, false)?
+                .into_iter()
+                .next()
+                .ok_or_else(|| {
+                    CoreError::Validation(format!("el proyecto '{}' no tiene repos", project.name))
+                })?,
+        };
+        let all =
+            (opts.repo_id.is_none() && opts.step_id.is_some()) || project.agents_see_all_repos;
+        Ok((repo, all))
+    }
+
+    /// Repo y `all_repos` de la sesión que se continúa.
+    fn resumed_repo(&self, from: &SessionId) -> CoreResult<(Repo, bool)> {
+        let orig = self
+            .deps
+            .sessions
+            .find(from)?
+            .ok_or_else(|| CoreError::NotFound(format!("sesión {from}")))?;
+        let repo = session_repo(self.deps.repos.as_ref(), &orig)?.ok_or_else(|| {
+            CoreError::Validation("No hay conversación guardada que continuar".into())
+        })?;
+        Ok((repo, orig.all_repos))
     }
 
     pub fn start(
@@ -142,8 +191,37 @@ impl SessionService {
                 agent.id()
             )));
         }
+        let (repo, all_repos) = match resume_from {
+            Some(id) => self.resumed_repo(&id)?,
+            None => self.launch_repo(&project, &opts)?,
+        };
+        if repo.archived {
+            return Err(CoreError::Validation(format!(
+                "el repo '{}' está archivado",
+                repo.name
+            )));
+        }
+        if !repo.path.is_dir() {
+            return Err(CoreError::Validation(format!(
+                "la carpeta del repo '{}' no existe: {}",
+                repo.name,
+                repo.path.display()
+            )));
+        }
+        let extra_dirs: Vec<PathBuf> = if all_repos {
+            self.deps
+                .repos
+                .list(&project.id, false)?
+                .into_iter()
+                .filter(|r| r.id != repo.id)
+                .map(|r| r.path)
+                .collect()
+        } else {
+            vec![]
+        };
+        // Claude Code busca el transcript por `cwd`: se continúa en el repo original.
         let resume_from = match resume_from {
-            Some(id) => Some(self.saved_conversation(agent.as_ref(), &project, id)?),
+            Some(id) => Some(self.saved_conversation(agent.as_ref(), &repo.path, id)?),
             None => None,
         };
 
@@ -151,6 +229,8 @@ impl SessionService {
         let mut session = Session::start(project.id, agent.id().to_string(), now);
         session.resumed_from = resume_from;
         session.step_id = opts.step_id;
+        session.repo_id = Some(repo.id);
+        session.all_repos = all_repos;
         let spec = agent.command(
             &project,
             &LaunchCtx {
@@ -161,11 +241,13 @@ impl SessionService {
                 } else {
                     opts.prompt.filter(|p| !p.trim().is_empty())
                 },
+                cwd: repo.path.clone(),
+                extra_dirs,
             },
         )?;
         let telemetry = agent.telemetry(&TelemetryCtx {
             session_id: session.id,
-            project_path: project.path.clone(),
+            cwd: repo.path.clone(),
         });
         let tracker = Arc::new(Mutex::new(ActivityTracker::new(self.deps.idle)));
         tracker.lock().unwrap().record(now);
@@ -295,6 +377,16 @@ impl SessionService {
         self.live.lock().unwrap().len()
     }
 
+    /// Terminales vivas que se abrieron en `repo_id`.
+    pub fn live_in_repo(&self, repo_id: &RepoId) -> usize {
+        self.live
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|e| e.session.repo_id == Some(*repo_id))
+            .count()
+    }
+
     pub fn history(&self, project_id: &ProjectId, limit: usize) -> CoreResult<Vec<Session>> {
         self.deps.sessions.list_by_project(project_id, limit)
     }
@@ -338,6 +430,12 @@ impl SessionService {
             .replace_segments(&s.id, tracker.segments())?;
         self.deps.sessions.update(&s)?;
         Ok(s)
+    }
+}
+
+impl crate::services::LiveSessionCounter for SessionService {
+    fn live_in_repo(&self, repo_id: &RepoId) -> usize {
+        SessionService::live_in_repo(self, repo_id)
     }
 }
 
@@ -390,6 +488,9 @@ mod tests {
         repo: Arc<InMemorySessionRepo>,
         projects: Arc<InMemoryProjectRepo>,
         project: Project,
+        repos: Arc<InMemoryRepoRepo>,
+        /// Primer repo del proyecto (`std::env::temp_dir()`).
+        back: Repo,
         sink: Arc<RecordingSink>,
         telemetry: Arc<TelemetryService>,
         usage: Arc<InMemoryUsageRepo>,
@@ -415,6 +516,8 @@ mod tests {
         )
         .unwrap();
         projects.insert(&project).unwrap();
+        let repos = Arc::new(InMemoryRepoRepo::default());
+        let back = seed_repo(repos.as_ref(), project.id, "back", std::env::temp_dir());
         let tel = FakeTelemetry::default();
         let empty = Arc::new(Mutex::new(std::collections::HashSet::new()));
         let mut agents = AgentRegistry::new();
@@ -443,6 +546,7 @@ mod tests {
         ));
         let svc = SessionService::new(SessionDeps {
             projects: projects.clone(),
+            repos: repos.clone(),
             sessions: repo.clone(),
             agents: Arc::new(agents),
             pty: pty.clone(),
@@ -458,6 +562,8 @@ mod tests {
             repo,
             projects,
             project,
+            repos,
+            back,
             sink: Arc::new(RecordingSink::default()),
             telemetry,
             usage,
@@ -479,7 +585,7 @@ mod tests {
         let s = start(&f);
         assert_eq!(s.agent_id, "fake");
         assert_eq!(f.pty.last().spec.program, "fake-agent");
-        assert_eq!(f.pty.last().spec.cwd, f.project.path);
+        assert_eq!(f.pty.last().spec.cwd, f.back.path);
         assert_eq!(f.repo.get(&s.id).unwrap().ended_at, None);
         assert_eq!(f.svc.live_count(), 1);
     }
@@ -705,6 +811,7 @@ mod tests {
             .unwrap();
         let svc = SessionService::new(SessionDeps {
             projects: base.projects.clone(),
+            repos: base.repos.clone(),
             sessions: repo.clone(),
             agents: Arc::new(agents),
             pty: base.pty.clone(),
@@ -959,7 +1066,7 @@ mod tests {
                 LaunchOptions {
                     resume_from: Some(first.id),
                     prompt: Some("/to-spec".into()),
-                    step_id: None,
+                    ..Default::default()
                 },
                 SIZE,
                 f.sink.clone(),
@@ -979,5 +1086,201 @@ mod tests {
             )
             .unwrap();
         assert!(!f.pty.last().spec.args.contains(&"--prompt".to_string()));
+    }
+
+    fn second_repo(f: &Fx) -> Repo {
+        let dir = std::env::temp_dir().join("orch-8b-front");
+        std::fs::create_dir_all(&dir).unwrap();
+        seed_repo(f.repos.as_ref(), f.project.id, "front", dir)
+    }
+
+    fn opts(repo_id: Option<RepoId>, step_id: Option<StepId>) -> LaunchOptions {
+        LaunchOptions {
+            repo_id,
+            step_id,
+            ..Default::default()
+        }
+    }
+
+    fn launch(f: &Fx, o: LaunchOptions) -> CoreResult<Session> {
+        f.svc
+            .start_with(&f.project.id, Some("fake"), o, SIZE, f.sink.clone())
+    }
+
+    #[test]
+    fn defaults_to_first_repo_without_extra_dirs() {
+        let f = fx();
+        second_repo(&f);
+        let s = launch(&f, opts(None, None)).unwrap();
+        assert_eq!(s.repo_id, Some(f.back.id));
+        assert!(!s.all_repos);
+        assert_eq!(f.repo.get(&s.id).unwrap().repo_id, Some(f.back.id));
+        let spec = f.pty.last().spec;
+        assert_eq!(spec.cwd, f.back.path);
+        assert!(!spec.args.contains(&"--add-dir".to_string()));
+    }
+
+    #[test]
+    fn requested_repo_is_used_and_counts_as_live_there() {
+        let f = fx();
+        let front = second_repo(&f);
+        let s = launch(&f, opts(Some(front.id), None)).unwrap();
+        assert_eq!(s.repo_id, Some(front.id));
+        assert_eq!(f.pty.last().spec.cwd, front.path);
+        assert_eq!(f.svc.live_in_repo(&front.id), 1);
+        assert_eq!(f.svc.live_in_repo(&f.back.id), 0);
+        f.svc.close(&s.id).unwrap();
+        assert_eq!(f.svc.live_in_repo(&front.id), 0);
+    }
+
+    #[test]
+    fn step_without_repo_sees_all_repos() {
+        let f = fx();
+        let front = second_repo(&f);
+        let s = launch(&f, opts(None, Some(StepId::new()))).unwrap();
+        assert!(s.all_repos);
+        let spec = f.pty.last().spec;
+        assert_eq!(spec.cwd, f.back.path);
+        let i = spec.args.iter().position(|a| a == "--add-dir").unwrap();
+        assert_eq!(spec.args[i + 1], front.path.to_string_lossy());
+    }
+
+    #[test]
+    fn step_with_repo_sees_only_its_repo() {
+        let f = fx();
+        let front = second_repo(&f);
+        let s = launch(&f, opts(Some(front.id), Some(StepId::new()))).unwrap();
+        assert!(!s.all_repos);
+        assert!(!f.pty.last().spec.args.contains(&"--add-dir".to_string()));
+    }
+
+    #[test]
+    fn project_flag_makes_repo_sessions_see_all() {
+        let f = fx();
+        let front = second_repo(&f);
+        let mut p = f.project.clone();
+        p.agents_see_all_repos = true;
+        f.projects.update(&p).unwrap();
+        let s = launch(&f, opts(Some(front.id), None)).unwrap();
+        assert!(s.all_repos);
+        assert!(
+            f.pty
+                .last()
+                .spec
+                .args
+                .contains(&f.back.path.to_string_lossy().into_owned())
+        );
+    }
+
+    #[test]
+    fn repo_of_other_project_or_archived_is_rejected() {
+        let f = fx();
+        let mut front = second_repo(&f);
+        let foreign = seed_repo(
+            f.repos.as_ref(),
+            ProjectId::new(),
+            "x",
+            std::env::temp_dir().join("orch-8b-x"),
+        );
+        assert_eq!(
+            launch(&f, opts(Some(foreign.id), None)).unwrap_err(),
+            CoreError::Validation("el repo es de otro proyecto".into())
+        );
+        front.archived = true;
+        f.repos.update(&front).unwrap();
+        assert_eq!(
+            launch(&f, opts(Some(front.id), None)).unwrap_err(),
+            CoreError::Validation("el repo 'front' está archivado".into())
+        );
+        assert!(matches!(
+            launch(&f, opts(Some(RepoId::new()), None)),
+            Err(CoreError::NotFound(_))
+        ));
+        assert_eq!(f.pty.count(), 0);
+    }
+
+    #[test]
+    fn missing_repo_folder_names_the_repo() {
+        let f = fx();
+        let gone = seed_repo(
+            f.repos.as_ref(),
+            f.project.id,
+            "gone",
+            std::env::temp_dir().join("orch-8b-no-existe"),
+        );
+        let err = launch(&f, opts(Some(gone.id), None)).unwrap_err();
+        assert!(
+            matches!(err, CoreError::Validation(m) if m.starts_with("la carpeta del repo 'gone' no existe"))
+        );
+    }
+
+    #[test]
+    fn project_without_repos_is_a_clear_error() {
+        let f = fx();
+        let mut back = f.back.clone();
+        back.archived = true;
+        f.repos.update(&back).unwrap();
+        assert_eq!(
+            launch(&f, opts(None, None)).unwrap_err(),
+            CoreError::Validation("el proyecto 'Demo' no tiene repos".into())
+        );
+    }
+
+    #[test]
+    fn resume_uses_original_repo_and_all_repos() {
+        let f = fx();
+        let front = second_repo(&f);
+        let first = launch(&f, opts(None, Some(StepId::new()))).unwrap();
+        assert!(first.all_repos);
+        f.pty.last().exit(Some(0));
+        let mid = launch(&f, opts(Some(front.id), None)).unwrap();
+        f.pty.last().exit(Some(0));
+        let resumed = launch(
+            &f,
+            LaunchOptions {
+                resume_from: Some(first.id),
+                // Se ignora: se continúa en el repo de la sesión original.
+                repo_id: Some(front.id),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(resumed.repo_id, Some(f.back.id));
+        assert!(resumed.all_repos);
+        assert_eq!(f.pty.last().spec.cwd, f.back.path);
+        assert!(f.pty.last().spec.args.contains(&"--add-dir".to_string()));
+        let again = launch(
+            &f,
+            LaunchOptions {
+                resume_from: Some(mid.id),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(again.repo_id, Some(front.id));
+        assert!(!again.all_repos);
+        assert_eq!(f.pty.last().spec.cwd, front.path);
+    }
+
+    #[test]
+    fn resume_in_an_archived_repo_is_rejected() {
+        let f = fx();
+        let mut front = second_repo(&f);
+        let first = launch(&f, opts(Some(front.id), None)).unwrap();
+        f.pty.last().exit(Some(0));
+        front.archived = true;
+        f.repos.update(&front).unwrap();
+        let err = launch(
+            &f,
+            LaunchOptions {
+                resume_from: Some(first.id),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            CoreError::Validation("el repo 'front' está archivado".into())
+        );
     }
 }

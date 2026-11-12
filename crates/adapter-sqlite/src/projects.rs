@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use orchestator_core::domain::{Project, ProjectId};
@@ -9,7 +8,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::db::{Db, conv_err, storage};
 use crate::time::{from_ms, to_ms};
 
-const COLS: &str = "id, name, path, default_agent, tags, created_at, archived";
+const COLS: &str = "id, name, default_agent, tags, created_at, archived, agents_see_all_repos";
 
 pub struct SqliteProjectRepo {
     db: Arc<Db>,
@@ -23,16 +22,15 @@ impl SqliteProjectRepo {
 
 fn row_to_project(r: &Row<'_>) -> rusqlite::Result<Project> {
     let id: String = r.get(0)?;
-    let path: String = r.get(2)?;
-    let tags: String = r.get(4)?;
+    let tags: String = r.get(3)?;
     Ok(Project {
         id: id.parse().map_err(|e| conv_err(0, e))?,
         name: r.get(1)?,
-        path: PathBuf::from(path),
-        default_agent: r.get(3)?,
-        tags: serde_json::from_str(&tags).map_err(|e| conv_err(4, e))?,
-        created_at: from_ms(r.get(5)?),
-        archived: r.get(6)?,
+        default_agent: r.get(2)?,
+        tags: serde_json::from_str(&tags).map_err(|e| conv_err(3, e))?,
+        created_at: from_ms(r.get(4)?),
+        archived: r.get(5)?,
+        agents_see_all_repos: r.get(6)?,
     })
 }
 
@@ -46,11 +44,11 @@ impl ProjectRepo for SqliteProjectRepo {
                 params![
                     p.id.to_string(),
                     p.name,
-                    p.path.to_string_lossy().into_owned(),
                     p.default_agent,
                     tags,
                     to_ms(p.created_at),
-                    p.archived
+                    p.archived,
+                    p.agents_see_all_repos
                 ],
             )
             .map_err(storage)?;
@@ -63,14 +61,15 @@ impl ProjectRepo for SqliteProjectRepo {
             .db
             .conn()
             .execute(
-                "UPDATE projects SET name = ?2, path = ?3, default_agent = ?4, tags = ?5, archived = ?6 WHERE id = ?1",
+                "UPDATE projects SET name = ?2, default_agent = ?3, tags = ?4, archived = ?5, \
+                 agents_see_all_repos = ?6 WHERE id = ?1",
                 params![
                     p.id.to_string(),
                     p.name,
-                    p.path.to_string_lossy().into_owned(),
                     p.default_agent,
                     tags,
-                    p.archived
+                    p.archived,
+                    p.agents_see_all_repos
                 ],
             )
             .map_err(storage)?;

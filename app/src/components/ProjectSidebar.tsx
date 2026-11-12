@@ -29,7 +29,9 @@ export function ProjectSidebar({ projects, agents, selectedId, onSelect, liveCou
           <li key={p.id}>
             <button className={`project-item${p.id === selectedId ? " selected" : ""}`} aria-current={p.id === selectedId ? "page" : undefined} onClick={() => onSelect(p.id)}>
               <span className="name">{p.name}</span>
-              {!p.pathExists && <span className="warn" title="La ruta no existe">⚠</span>}
+              {p.repos.some((r) => !r.archived && !r.exists) && (
+                <span className="warn" title="La ruta de algún repo no existe">⚠</span>
+              )}
               {(liveCounts[p.id] ?? 0) > 0 && (
                 <span className="chip live" title={liveTitle(liveCounts[p.id])}>● {liveCounts[p.id]}</span>
               )}

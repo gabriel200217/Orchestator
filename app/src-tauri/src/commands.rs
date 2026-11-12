@@ -6,10 +6,10 @@ use orchestator_agent_claude_code::{
 };
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
-    Dashboard, GitReport, LaunchPlan, Milestone, MilestoneId, MilestonePatch, NewMilestone,
-    NewProject, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks, Session, SessionGit,
-    SessionId, Step, StepId, Task, TaskId, TaskPatch, TaskStatus, TimeTotals, ToolStats,
-    UsageTotals,
+    ArchiveImpact, Dashboard, GitReport, LaunchPlan, Milestone, MilestoneId, MilestonePatch,
+    NewMilestone, NewProject, NewRepo, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks,
+    Repo, RepoId, Session, SessionGit, SessionId, Step, StepId, Task, TaskId, TaskPatch,
+    TaskStatus, TimeTotals, ToolStats, UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
 use orchestator_core::services::{Direction, LaunchOptions};
@@ -30,10 +30,20 @@ pub fn err(e: CoreError) -> String {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RepoDto {
+    #[serde(flatten)]
+    pub repo: Repo,
+    /// La carpeta existe en disco.
+    pub exists: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectDto {
     #[serde(flatten)]
     pub project: Project,
-    pub path_exists: bool,
+    /// Todos los repos (archivados incluidos), por `position`.
+    pub repos: Vec<RepoDto>,
 }
 
 #[tauri::command]
@@ -47,13 +57,22 @@ pub fn project_list(
     include_archived: bool,
 ) -> Result<Vec<ProjectDto>, String> {
     let projects = state.projects.list(include_archived).map_err(err)?;
-    Ok(projects
+    projects
         .into_iter()
-        .map(|project| ProjectDto {
-            path_exists: project.path.is_dir(),
-            project,
+        .map(|project| {
+            let repos = state
+                .repos
+                .list(&project.id, true)
+                .map_err(err)?
+                .into_iter()
+                .map(|repo| RepoDto {
+                    exists: repo.path.is_dir(),
+                    repo,
+                })
+                .collect();
+            Ok(ProjectDto { project, repos })
         })
-        .collect())
+        .collect()
 }
 
 #[tauri::command]
@@ -72,6 +91,52 @@ pub fn project_archive(state: State<'_, AppState>, id: ProjectId) -> Result<(), 
 }
 
 #[tauri::command]
+pub fn project_set_see_all_repos(
+    state: State<'_, AppState>,
+    id: ProjectId,
+    value: bool,
+) -> Result<Project, String> {
+    state.projects.set_see_all_repos(&id, value).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_add(state: State<'_, AppState>, input: NewRepo) -> Result<Repo, String> {
+    state.repos.add(input).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_rename(state: State<'_, AppState>, id: RepoId, name: String) -> Result<Repo, String> {
+    state.repos.rename(&id, &name).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_move(
+    state: State<'_, AppState>,
+    id: RepoId,
+    direction: Direction,
+) -> Result<(), String> {
+    state.repos.move_repo(&id, direction).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_archive_impact(
+    state: State<'_, AppState>,
+    id: RepoId,
+) -> Result<ArchiveImpact, String> {
+    state.repos.archive_impact(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_archive(state: State<'_, AppState>, id: RepoId) -> Result<(), String> {
+    state.repos.archive(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn repo_restore(state: State<'_, AppState>, id: RepoId) -> Result<Repo, String> {
+    state.repos.restore(&id).map_err(err)
+}
+
+#[tauri::command]
 pub fn agent_list(state: State<'_, AppState>) -> Vec<AgentInfo> {
     state.agents.list()
 }
@@ -86,6 +151,7 @@ pub fn session_start(
     resume_from: Option<SessionId>,
     prompt: Option<String>,
     step_id: Option<StepId>,
+    repo_id: Option<RepoId>,
     cols: u16,
     rows: u16,
     on_event: Channel<TermEvent>,
@@ -100,6 +166,7 @@ pub fn session_start(
                 resume_from,
                 prompt,
                 step_id,
+                repo_id,
             },
             PtySize { cols, rows },
             sink,
@@ -250,10 +317,11 @@ pub fn git_stats(
     state: State<'_, AppState>,
     days: u32,
     project_id: Option<ProjectId>,
+    repo_id: Option<RepoId>,
 ) -> Result<GitReport, String> {
     state
         .git
-        .git_stats(&Local::now(), days, project_id.as_ref())
+        .git_stats(&Local::now(), days, project_id.as_ref(), repo_id.as_ref())
         .map_err(err)
 }
 
@@ -340,12 +408,22 @@ pub fn task_dep_remove(
     state.tasks.remove_dep(&task_id, &blocked_by).map_err(err)
 }
 
+/// Plugin y setup mirados en el primer repo activo (se retira en el plan 8c).
 fn project_skills(state: &AppState, project_id: &ProjectId) -> Result<SkillsStatus, String> {
-    let project = state.projects.get(project_id).map_err(err)?;
-    Ok(detect_skills(
-        default_claude_home().as_deref(),
-        &project.path,
-    ))
+    state.projects.get(project_id).map_err(err)?;
+    let Some(first) = state
+        .repos
+        .list(project_id, false)
+        .map_err(err)?
+        .into_iter()
+        .next()
+    else {
+        return Ok(SkillsStatus {
+            plugin: false,
+            setup: false,
+        });
+    };
+    Ok(detect_skills(default_claude_home().as_deref(), &first.path))
 }
 
 #[tauri::command]
@@ -376,6 +454,15 @@ pub fn steps_create_default(
 #[tauri::command]
 pub fn step_prepare_launch(state: State<'_, AppState>, id: StepId) -> Result<LaunchPlan, String> {
     state.steps.prepare_launch(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn step_set_repo(
+    state: State<'_, AppState>,
+    id: StepId,
+    repo_id: Option<RepoId>,
+) -> Result<Step, String> {
+    state.steps.set_repo(&id, repo_id).map_err(err)
 }
 
 #[tauri::command]

@@ -5,7 +5,7 @@ use std::str::FromStr;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{ProjectId, SessionId, StepId};
+use crate::domain::{ProjectId, RepoId, SessionId, StepId};
 use crate::{CoreError, CoreResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -67,6 +67,9 @@ pub struct Step {
     pub position: i64,
     pub last_session_id: Option<SessionId>,
     pub updated_at: DateTime<Utc>,
+    /// None = todo el proyecto.
+    #[serde(default)]
+    pub repo_id: Option<RepoId>,
 }
 
 /// `step_id` no se puede lanzar hasta que `depends_on` esté hecho o saltado.
@@ -168,6 +171,7 @@ pub fn instantiate_pipeline(
             position: i as i64,
             last_session_id: None,
             updated_at: now,
+            repo_id: None,
         })
         .collect();
     let id_of = |key: &str| {
@@ -305,6 +309,8 @@ pub struct LaunchPlan {
     pub project_id: ProjectId,
     pub agent_id: String,
     pub prompt: String,
+    /// Repo del paso; `None` = todo el proyecto.
+    pub repo_id: Option<RepoId>,
 }
 
 #[cfg(test)]
