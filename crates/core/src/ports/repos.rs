@@ -2,8 +2,8 @@ use chrono::{DateTime, Utc};
 
 use crate::CoreResult;
 use crate::domain::{
-    ActivitySegment, AgentUsage, Project, ProjectId, Session, SessionId, ToolCall, ToolEvent,
-    UsageTotals,
+    ActivitySegment, AgentUsage, Project, ProjectId, Repo, RepoId, Session, SessionId, ToolCall,
+    ToolEvent, UsageTotals,
 };
 
 pub trait ProjectRepo: Send + Sync {
@@ -13,6 +13,19 @@ pub trait ProjectRepo: Send + Sync {
     fn get(&self, id: &ProjectId) -> CoreResult<Option<Project>>;
     /// Ordenados por nombre, sin distinguir mayúsculas.
     fn list(&self, include_archived: bool) -> CoreResult<Vec<Project>>;
+}
+
+pub trait RepoRepo: Send + Sync {
+    fn insert(&self, repo: &Repo) -> CoreResult<()>;
+    /// Todo menos `id` y `project_id`. NotFound si no existe.
+    fn update(&self, repo: &Repo) -> CoreResult<()>;
+    fn get(&self, id: &RepoId) -> CoreResult<Option<Repo>>;
+    /// Por `position`.
+    fn list(&self, project_id: &ProjectId, include_archived: bool) -> CoreResult<Vec<Repo>>;
+    /// Repos no archivados de todos los proyectos (archivados o no).
+    fn list_all_active(&self) -> CoreResult<Vec<Repo>>;
+    /// Intercambia `position` en una transacción.
+    fn swap_positions(&self, a: &RepoId, b: &RepoId) -> CoreResult<()>;
 }
 
 pub trait SessionRepo: Send + Sync {

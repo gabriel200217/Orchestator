@@ -1160,3 +1160,122 @@ mod step_store_tests {
         assert!(repo.reset_in_progress(now).unwrap().is_empty());
     }
 }
+
+// ---------------------------------------------------------------- Repos
+
+use crate::domain::{NewRepo, Repo, RepoId};
+use crate::ports::RepoRepo;
+
+#[derive(Default)]
+pub struct InMemoryRepoRepo {
+    items: Mutex<Vec<Repo>>,
+}
+
+impl RepoRepo for InMemoryRepoRepo {
+    fn insert(&self, repo: &Repo) -> CoreResult<()> {
+        self.items.lock().unwrap().push(repo.clone());
+        Ok(())
+    }
+    fn update(&self, repo: &Repo) -> CoreResult<()> {
+        let mut items = self.items.lock().unwrap();
+        let slot = items
+            .iter_mut()
+            .find(|r| r.id == repo.id)
+            .ok_or_else(|| CoreError::NotFound(format!("repo {}", repo.id)))?;
+        *slot = repo.clone();
+        Ok(())
+    }
+    fn get(&self, id: &RepoId) -> CoreResult<Option<Repo>> {
+        Ok(self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.id == *id)
+            .cloned())
+    }
+    fn list(&self, project_id: &ProjectId, include_archived: bool) -> CoreResult<Vec<Repo>> {
+        let mut out: Vec<Repo> = self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.project_id == *project_id && (include_archived || !r.archived))
+            .cloned()
+            .collect();
+        out.sort_by_key(|r| r.position);
+        Ok(out)
+    }
+    fn list_all_active(&self) -> CoreResult<Vec<Repo>> {
+        Ok(self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| !r.archived)
+            .cloned()
+            .collect())
+    }
+    fn swap_positions(&self, a: &RepoId, b: &RepoId) -> CoreResult<()> {
+        let mut items = self.items.lock().unwrap();
+        let pa = items
+            .iter()
+            .position(|r| r.id == *a)
+            .ok_or_else(|| CoreError::NotFound(format!("repo {a}")))?;
+        let pb = items
+            .iter()
+            .position(|r| r.id == *b)
+            .ok_or_else(|| CoreError::NotFound(format!("repo {b}")))?;
+        let tmp = items[pa].position;
+        items[pa].position = items[pb].position;
+        items[pb].position = tmp;
+        Ok(())
+    }
+}
+
+/// Crea y guarda un repo al final del proyecto. Para tests.
+pub fn seed_repo(repos: &dyn RepoRepo, project_id: ProjectId, name: &str, path: PathBuf) -> Repo {
+    let position = repos
+        .list(&project_id, true)
+        .unwrap()
+        .last()
+        .map_or(0, |r| r.position + 1);
+    let repo = Repo::create(
+        NewRepo {
+            project_id,
+            name: name.into(),
+            path,
+        },
+        position,
+    )
+    .unwrap();
+    repos.insert(&repo).unwrap();
+    repo
+}
+
+#[cfg(test)]
+mod repo_fake_tests {
+    use super::*;
+
+    #[test]
+    fn list_orders_by_position_and_filters_archived() {
+        let repos = InMemoryRepoRepo::default();
+        let pid = ProjectId::new();
+        let a = seed_repo(&repos, pid, "a", std::env::temp_dir().join("a"));
+        let mut b = seed_repo(&repos, pid, "b", std::env::temp_dir().join("b"));
+        repos.swap_positions(&a.id, &b.id).unwrap();
+        let names: Vec<String> = repos
+            .list(&pid, false)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, vec!["b", "a"]);
+        b.archived = true;
+        b.position = 0;
+        repos.update(&b).unwrap();
+        assert_eq!(repos.list(&pid, false).unwrap().len(), 1);
+        assert_eq!(repos.list(&pid, true).unwrap().len(), 2);
+        assert_eq!(repos.list_all_active().unwrap().len(), 1);
+    }
+}

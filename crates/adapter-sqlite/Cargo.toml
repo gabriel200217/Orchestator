@@ -11,4 +11,5 @@ chrono.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+orchestator-core = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

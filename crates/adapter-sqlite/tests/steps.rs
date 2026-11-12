@@ -6,9 +6,7 @@ use orchestator_core::domain::{
     NewProject, Project, ProjectId, Session, SessionId, StepStatus, instantiate_pipeline,
 };
 use orchestator_core::ports::{ProjectRepo, SessionRepo, StepRepo};
-use orchestator_sqlite::{
-    Db, SqliteProjectRepo, SqliteSessionRepo, SqliteStepRepo, latest_version,
-};
+use orchestator_sqlite::{Db, SqliteProjectRepo, SqliteSessionRepo, SqliteStepRepo};
 
 /// Como `SystemClock`: SQLite guarda epoch ms.
 fn now() -> DateTime<Utc> {
@@ -34,11 +32,6 @@ fn setup() -> (Arc<Db>, SqliteStepRepo, ProjectId) {
     let db: Arc<Db> = Db::open_in_memory().unwrap();
     let pid = project(&db);
     (db.clone(), SqliteStepRepo::new(db), pid)
-}
-
-#[test]
-fn migration_008_is_the_latest() {
-    assert_eq!(latest_version(), 8);
 }
 
 #[test]
