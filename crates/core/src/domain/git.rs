@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{ProjectId, SessionId};
+use crate::domain::{ProjectId, RepoId, SessionId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileChange {
@@ -68,6 +68,18 @@ pub struct SessionGit {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectGit {
     pub project_id: ProjectId,
+    pub name: String,
+    /// Suma de sus repos (un commit compartido por dos carpetas cuenta una vez).
+    #[serde(flatten)]
+    pub totals: GitTotals,
+    /// Repos con commits en el rango, en el orden del proyecto.
+    pub repos: Vec<RepoGit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoGit {
+    pub repo_id: RepoId,
     pub name: String,
     #[serde(flatten)]
     pub totals: GitTotals,
@@ -149,6 +161,23 @@ pub fn aggregate_commits<'a>(commits: impl IntoIterator<Item = &'a Commit>) -> V
             .then((b.totals.added + b.totals.removed).cmp(&(a.totals.added + a.totals.removed)))
             .then(a.author_name.cmp(&b.author_name))
     });
+    out
+}
+
+/// Une los commits con el mismo hash (un commit de monorepo visto desde dos carpetas),
+/// concatenando sus archivos. Conserva el orden de la primera aparición.
+pub fn merge_by_hash(commits: Vec<Commit>) -> Vec<Commit> {
+    let mut out: Vec<Commit> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    for c in commits {
+        match index.get(&c.hash) {
+            Some(&i) => out[i].files.extend(c.files),
+            None => {
+                index.insert(c.hash.clone(), out.len());
+                out.push(c);
+            }
+        }
+    }
     out
 }
 
@@ -275,6 +304,27 @@ mod tests {
             .map(|c| c.hash.as_str())
             .collect();
         assert_eq!(hashes, vec!["1", "2"]);
+    }
+
+    #[test]
+    fn merge_by_hash_joins_files_of_the_same_commit() {
+        let merged = merge_by_hash(vec![
+            c("h", "a@x", "Ana", 0, &[("back/a.rs", 1, 0)]),
+            c("otro", "a@x", "Ana", 5, &[("x.rs", 1, 1)]),
+            c("h", "a@x", "Ana", 0, &[("front/b.ts", 2, 0)]),
+        ]);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].hash, "h");
+        assert_eq!(merged[0].files.len(), 2);
+        assert_eq!(
+            totals(&merged),
+            GitTotals {
+                commits: 2,
+                files: 3,
+                added: 4,
+                removed: 1
+            }
+        );
     }
 
     #[test]

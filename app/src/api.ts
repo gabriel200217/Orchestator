@@ -65,7 +65,8 @@ export const api = {
   sessionTools: (id: string) => invoke<ToolStats[]>("session_tools", { id }),
   toolStats: (days: number, projectId: string | null) => invoke<ToolStats[]>("tool_stats", { days, projectId }),
   sessionGit: (projectId: string) => invoke<SessionGit[]>("session_git", { projectId }),
-  gitStats: (days: number, projectId: string | null) => invoke<GitReport>("git_stats", { days, projectId }),
+  gitStats: (days: number, projectId: string | null, repoId: string | null = null) =>
+    invoke<GitReport>("git_stats", { days, projectId, repoId }),
   projectTasks: (projectId: string) => invoke<ProjectTasks>("project_tasks", { projectId }),
   createMilestone: (input: NewMilestone) => invoke<Milestone>("milestone_create", { input }),
   updateMilestone: (patch: MilestonePatch) => invoke<Milestone>("milestone_update", { patch }),

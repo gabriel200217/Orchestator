@@ -690,12 +690,14 @@ pub fn commit(hash: &str, email: &str, ts: DateTime<Utc>, files: &[(&str, u64, u
 }
 
 /// VCS controlado por el test. `pending` devuelve las fotos encoladas en orden
-/// (vacía si no quedan). Cuenta las llamadas a `pending`.
+/// (vacía si no quedan): primero las de esa ruta y luego las globales. Los commits
+/// sin ruta valen para cualquier ruta. Cuenta las llamadas a `pending`.
 #[derive(Default)]
 pub struct FakeVcs {
     repos: Mutex<HashSet<PathBuf>>,
-    commits: Mutex<Vec<Commit>>,
+    commits: Mutex<Vec<(Option<PathBuf>, Commit)>>,
     snapshots: Mutex<VecDeque<PendingSnapshot>>,
+    snapshots_at: Mutex<HashMap<PathBuf, VecDeque<PendingSnapshot>>>,
     pending_calls: AtomicUsize,
     unavailable: AtomicBool,
     fail_commits: AtomicBool,
@@ -707,10 +709,26 @@ impl FakeVcs {
         self.repos.lock().unwrap().insert(path.to_path_buf());
     }
     pub fn push_commit(&self, c: Commit) {
-        self.commits.lock().unwrap().push(c);
+        self.commits.lock().unwrap().push((None, c));
+    }
+    /// Commit que solo ve `path`.
+    pub fn push_commit_at(&self, path: &Path, c: Commit) {
+        self.commits
+            .lock()
+            .unwrap()
+            .push((Some(path.to_path_buf()), c));
     }
     pub fn push_pending(&self, s: PendingSnapshot) {
         self.snapshots.lock().unwrap().push_back(s);
+    }
+    /// Foto que solo devuelve `pending(path)`.
+    pub fn push_pending_at(&self, path: &Path, s: PendingSnapshot) {
+        self.snapshots_at
+            .lock()
+            .unwrap()
+            .entry(path.to_path_buf())
+            .or_default()
+            .push_back(s);
     }
     pub fn set_unavailable(&self) {
         self.unavailable.store(true, Ordering::SeqCst);
@@ -735,7 +753,7 @@ impl VcsProvider for FakeVcs {
     }
     fn commits(
         &self,
-        _path: &Path,
+        path: &Path,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> CoreResult<Vec<Commit>> {
@@ -747,14 +765,23 @@ impl VcsProvider for FakeVcs {
             .lock()
             .unwrap()
             .iter()
-            .filter(|c| c.ts >= from && c.ts < to)
-            .cloned()
+            .filter(|(p, c)| p.as_deref().is_none_or(|p| p == path) && c.ts >= from && c.ts < to)
+            .map(|(_, c)| c.clone())
             .collect())
     }
-    fn pending(&self, _path: &Path) -> CoreResult<PendingSnapshot> {
+    fn pending(&self, path: &Path) -> CoreResult<PendingSnapshot> {
         self.pending_calls.fetch_add(1, Ordering::SeqCst);
         if self.fail_pending.swap(false, Ordering::SeqCst) {
             return Err(CoreError::Vcs("diff roto".into()));
+        }
+        if let Some(s) = self
+            .snapshots_at
+            .lock()
+            .unwrap()
+            .get_mut(path)
+            .and_then(VecDeque::pop_front)
+        {
+            return Ok(s);
         }
         Ok(self
             .snapshots
@@ -810,6 +837,24 @@ mod git_fake_tests {
         vcs.push_pending([("a.rs".to_string(), (1, 0))].into());
         assert_eq!(vcs.pending(&dir).unwrap().len(), 1);
         assert!(vcs.pending(&dir).unwrap().is_empty());
+        let other = dir.join("otro");
+        vcs.push_commit_at(&other, commit("3", "a@x", t0, &[]));
+        assert_eq!(
+            vcs.commits(&other, t0, t0 + Duration::seconds(1))
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            vcs.commits(&dir, t0, t0 + Duration::seconds(1))
+                .unwrap()
+                .len(),
+            1
+        );
+        vcs.push_pending([("g.rs".to_string(), (1, 0))].into());
+        vcs.push_pending_at(&other, [("o.rs".to_string(), (2, 0))].into());
+        assert!(vcs.pending(&other).unwrap().contains_key("o.rs"));
+        assert!(vcs.pending(&other).unwrap().contains_key("g.rs"));
         vcs.set_unavailable();
         assert_eq!(
             vcs.is_repo(&dir),

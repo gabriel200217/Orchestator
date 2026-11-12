@@ -252,10 +252,11 @@ pub fn git_stats(
     state: State<'_, AppState>,
     days: u32,
     project_id: Option<ProjectId>,
+    repo_id: Option<RepoId>,
 ) -> Result<GitReport, String> {
     state
         .git
-        .git_stats(&Local::now(), days, project_id.as_ref())
+        .git_stats(&Local::now(), days, project_id.as_ref(), repo_id.as_ref())
         .map_err(err)
 }
 

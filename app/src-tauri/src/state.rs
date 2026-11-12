@@ -58,6 +58,7 @@ impl AppState {
         let git = GitService::new(GitDeps {
             vcs: Arc::new(GitCli::new()),
             projects: project_repo.clone(),
+            repos: repo_repo.clone(),
             sessions: session_repo.clone(),
             pending: pending_repo,
             clock: clock.clone(),
@@ -170,7 +171,10 @@ mod tests {
         assert!(agents[1].has_telemetry && !agents[0].has_telemetry);
         assert_eq!(state.tools.backfill().unwrap(), 0);
         // La carpeta temporal no es un repo: todo "sin git", sin errores.
-        let report = state.git.git_stats(&chrono::Local::now(), 7, None).unwrap();
+        let report = state
+            .git
+            .git_stats(&chrono::Local::now(), 7, None, None)
+            .unwrap();
         assert!(report.by_project.is_empty() && report.errors.is_empty());
         assert_eq!(report.without_repo, 1);
         let tasks = state

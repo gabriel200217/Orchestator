@@ -133,9 +133,15 @@ export interface SessionGit {
   commits: GitStats[];
   pending: LineDelta | null;
 }
+export interface RepoGit extends GitTotals {
+  repoId: string;
+  name: string;
+}
 export interface ProjectGit extends GitTotals {
   projectId: string;
   name: string;
+  /** Repos con commits en el rango. */
+  repos: RepoGit[];
 }
 export interface ProjectGitError {
   projectId: string;
