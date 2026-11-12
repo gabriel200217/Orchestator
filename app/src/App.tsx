@@ -8,6 +8,7 @@ import { ProjectSidebar } from "./components/ProjectSidebar";
 import { ProjectView } from "./components/ProjectView";
 import { TerminalTabs, type ReopenMode } from "./components/TerminalTabs";
 import { activeFor, liveCounts, newTab, reopenedTab, withoutProject, type OpenExtra } from "./terminals";
+import { tabTitle } from "./repos";
 import type { TerminalTab } from "./components/TerminalPane";
 import type { ProjectDto, Session } from "./types";
 
@@ -133,7 +134,8 @@ function Shell() {
   const openAgent = (project: ProjectDto, agentId: string, extra: OpenExtra = {}) => {
     const agent = agentList.find((a) => a.id === agentId);
     const key = crypto.randomUUID();
-    setTabs((t) => [...t, newTab(key, project.id, project.name, agent, agentId, extra)]);
+    const title = tabTitle(project.name, project.repos, extra.repoId ?? null, agent?.name ?? agentId);
+    setTabs((t) => [...t, newTab(key, project.id, title, agent, agentId, extra)]);
     remember(project.id, key);
   };
 

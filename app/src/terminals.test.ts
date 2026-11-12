@@ -76,8 +76,8 @@ describe("textos", () => {
 
 describe("newTab", () => {
   const agent = { name: "Claude Code", supportsResume: true };
-  it("por defecto titula con proyecto y agente, sin prompt ni paso", () => {
-    expect(newTab("k", "P", "Web", agent, "claude-code")).toEqual({
+  it("usa el título recibido, sin prompt, paso ni repo", () => {
+    expect(newTab("k", "P", "Web · Claude Code", agent, "claude-code")).toEqual({
       key: "k",
       projectId: "P",
       agentId: "claude-code",

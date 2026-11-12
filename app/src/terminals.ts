@@ -55,10 +55,11 @@ export interface OpenExtra {
   initialInput?: string | null;
 }
 
+/** `title` es el título por defecto ("Proyecto · repo · Agente"); `extra.title` lo sustituye. */
 export function newTab(
   key: string,
   projectId: string,
-  projectName: string,
+  title: string,
   agent: { name: string; supportsResume: boolean } | undefined,
   agentId: string,
   extra: OpenExtra = {},
@@ -67,7 +68,7 @@ export function newTab(
     key,
     projectId,
     agentId,
-    title: extra.title ?? `${projectName} · ${agent?.name ?? agentId}`,
+    title: extra.title ?? title,
     exited: false,
     supportsResume: agent?.supportsResume ?? false,
     sessionId: null,

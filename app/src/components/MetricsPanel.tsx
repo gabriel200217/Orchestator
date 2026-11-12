@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { formatCost, formatDuration, formatTokens, totalTokens } from "../format";
 import { formatGitCell } from "../git";
-import type { Session, SessionGit, SessionRow } from "../types";
+import { multiRepo, repoName } from "../repos";
+import type { RepoDto, Session, SessionGit, SessionRow } from "../types";
 import { GitPanel } from "./GitPanel";
 import { ToolTable } from "./ToolTable";
 
@@ -21,13 +22,14 @@ function status(s: Session): string {
   return s.exitCode == null ? "cerrada" : `salió (${s.exitCode})`;
 }
 
-export function MetricsPanel({ projectId }: { projectId: string }) {
+export function MetricsPanel({ projectId, repos }: { projectId: string; repos: RepoDto[] }) {
   const time = useQuery({ queryKey: ["time", projectId], queryFn: () => api.projectTime(projectId), refetchInterval: 30_000 });
   const usage = useQuery({ queryKey: ["usage", "project", projectId], queryFn: () => api.projectUsage(projectId), refetchInterval: 30_000 });
   const sessions = useQuery({ queryKey: ["sessions", projectId], queryFn: () => api.projectSessions(projectId), refetchInterval: 30_000 });
   const git = useQuery({ queryKey: ["git", "sessions", projectId], queryFn: () => api.sessionGit(projectId), refetchInterval: 30_000 });
   const gitById = new Map((git.data ?? []).map((g) => [g.sessionId, g]));
   const showGit = (git.data ?? []).some((g) => g.hasRepo);
+  const showRepo = multiRepo(repos);
   const agents = useQuery({ queryKey: ["agents"], queryFn: api.listAgents });
   const withTelemetry = new Set((agents.data ?? []).filter((a) => a.hasTelemetry).map((a) => a.id));
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -62,11 +64,11 @@ export function MetricsPanel({ projectId }: { projectId: string }) {
       <GitPanel projectId={projectId} />
       <table className="sessions">
         <thead>
-          <tr><th aria-label="Herramientas" /><th>Inicio</th><th>Agente</th><th>Activo</th><th>Total</th><th>Tokens</th><th>Costo</th>{showGit && <th>Git</th>}<th>Estado</th></tr>
+          <tr><th aria-label="Herramientas" /><th>Inicio</th><th>Agente</th>{showRepo && <th>Repo</th>}<th>Activo</th><th>Total</th><th>Tokens</th><th>Costo</th>{showGit && <th>Git</th>}<th>Estado</th></tr>
         </thead>
         <tbody>
           {(sessions.data ?? []).map((s) => (
-            <SessionRows key={s.id} s={s} git={gitById.get(s.id)} showGit={showGit} expandable={withTelemetry.has(s.agentId)} open={open.has(s.id)} onToggle={() => toggle(s.id)} />
+            <SessionRows key={s.id} s={s} git={gitById.get(s.id)} showGit={showGit} repos={showRepo ? repos : null} expandable={withTelemetry.has(s.agentId)} open={open.has(s.id)} onToggle={() => toggle(s.id)} />
           ))}
         </tbody>
       </table>
@@ -86,12 +88,14 @@ interface RowsProps {
   s: SessionRow;
   git: SessionGit | undefined;
   showGit: boolean;
+  /** Repos del proyecto si se muestra la columna Repo; null si no. */
+  repos: RepoDto[] | null;
   expandable: boolean;
   open: boolean;
   onToggle: () => void;
 }
 
-function SessionRows({ s, git, showGit, expandable, open, onToggle }: RowsProps) {
+function SessionRows({ s, git, showGit, repos, expandable, open, onToggle }: RowsProps) {
   const cell = formatGitCell(git);
   return (
     <>
@@ -105,6 +109,7 @@ function SessionRows({ s, git, showGit, expandable, open, onToggle }: RowsProps)
         </td>
         <td>{new Date(s.startedAt).toLocaleString()}</td>
         <td>{s.agentId}{s.resumedFrom ? " ↻" : ""}</td>
+        {repos && <td>{s.allRepos ? "Todos" : repoName(repos, s.repoId)}</td>}
         <td>{formatDuration(s.activeSecs)}</td>
         <td>{formatDuration(s.totalSecs)}</td>
         <td>{s.usage.messages > 0 ? formatTokens(totalTokens(s.usage)) : "—"}</td>
@@ -114,7 +119,7 @@ function SessionRows({ s, git, showGit, expandable, open, onToggle }: RowsProps)
       </tr>
       {open && (
         <tr className="tools-row">
-          <td colSpan={showGit ? 9 : 8}>
+          <td colSpan={8 + (showGit ? 1 : 0) + (repos ? 1 : 0)}>
             <SessionTools id={s.id} />
           </td>
         </tr>
