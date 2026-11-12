@@ -13,14 +13,14 @@ interface Props {
 export function ProjectForm({ agents, initial, onDone, onCancel }: Props) {
   const qc = useQueryClient();
   const [name, setName] = useState(initial?.name ?? "");
-  const [path, setPath] = useState(initial?.path ?? "");
+  const [path, setPath] = useState("");
   const [defaultAgent, setDefaultAgent] = useState(initial?.defaultAgent ?? agents[0]?.id ?? "shell");
   const [tags, setTags] = useState((initial?.tags ?? []).join(", "));
 
   const mutation = useMutation({
     mutationFn: async () => {
       const tagList = tags.split(",").map((t) => t.trim()).filter(Boolean);
-      if (initial) return api.updateProject({ ...initial, name, path, defaultAgent, tags: tagList });
+      if (initial) return api.updateProject({ ...initial, name, defaultAgent, tags: tagList });
       return api.createProject({ name, path, defaultAgent, tags: tagList });
     },
     onSuccess: () => {
@@ -32,7 +32,9 @@ export function ProjectForm({ agents, initial, onDone, onCancel }: Props) {
   return (
     <form className="form" onSubmit={(e) => { e.preventDefault(); mutation.mutate(); }}>
       <label>Nombre<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
-      <label>Ruta absoluta<input value={path} onChange={(e) => setPath(e.target.value)} placeholder="E:\mi-proyecto" required /></label>
+      {!initial && (
+        <label>Ruta absoluta<input value={path} onChange={(e) => setPath(e.target.value)} placeholder="E:\mi-proyecto" required /></label>
+      )}
       <label>
         Agente por defecto
         <select value={defaultAgent} onChange={(e) => setDefaultAgent(e.target.value)}>

@@ -10,8 +10,8 @@ use orchestator_core::events::EventBus;
 use orchestator_core::ports::{Clock, SessionRepo, SystemClock};
 use orchestator_core::registry::AgentRegistry;
 use orchestator_core::services::{
-    DashboardService, GitDeps, GitService, ProjectService, SessionDeps, SessionService, StepDeps,
-    StepService, TaskDeps, TaskService, TelemetryService, ToolService,
+    DashboardService, GitDeps, GitService, ProjectService, RepoDeps, RepoService, SessionDeps,
+    SessionService, StepDeps, StepService, TaskDeps, TaskService, TelemetryService, ToolService,
 };
 use orchestator_git::GitCli;
 use orchestator_pty::PortablePtySpawner;
@@ -28,6 +28,7 @@ pub const PRICING_FILE: &str = "pricing.toml";
 pub struct AppState {
     pub dashboard: DashboardService,
     pub projects: ProjectService,
+    pub repos: RepoService,
     pub sessions: Arc<SessionService>,
     pub agents: Arc<AgentRegistry>,
     pub telemetry: Arc<TelemetryService>,
@@ -67,7 +68,7 @@ impl AppState {
         git.subscribe(&events);
         let steps = Arc::new(StepService::new(StepDeps {
             projects: project_repo.clone(),
-            steps: step_repo,
+            steps: step_repo.clone(),
             repos: repo_repo.clone(),
             clock: clock.clone(),
             events: events.clone(),
@@ -108,6 +109,15 @@ impl AppState {
             events: events.clone(),
         });
 
+        let repos = RepoService::new(RepoDeps {
+            projects: project_repo.clone(),
+            repos: repo_repo.clone(),
+            tasks: task_repo.clone(),
+            steps: step_repo,
+            live: sessions.clone(),
+            events: events.clone(),
+        });
+
         Ok(Self {
             tasks: TaskService::new(TaskDeps {
                 projects: project_repo.clone(),
@@ -122,7 +132,8 @@ impl AppState {
                 activity_repo,
                 task_repo.clone(),
             ),
-            projects: ProjectService::new(project_repo, clock),
+            projects: ProjectService::new(project_repo, repo_repo, clock),
+            repos,
             sessions,
             agents,
             telemetry,

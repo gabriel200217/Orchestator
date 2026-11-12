@@ -1,7 +1,6 @@
 export interface Project {
   id: string;
   name: string;
-  path: string;
   defaultAgent: string;
   tags: string[];
   createdAt: string;
@@ -9,11 +8,25 @@ export interface Project {
   /** Las sesiones en un repo concreto también ven los demás. */
   agentsSeeAllRepos: boolean;
 }
+export interface Repo {
+  id: string;
+  projectId: string;
+  name: string;
+  path: string;
+  position: number;
+  archived: boolean;
+}
+export interface RepoDto extends Repo {
+  /** La carpeta existe en disco. */
+  exists: boolean;
+}
 export interface ProjectDto extends Project {
-  pathExists: boolean;
+  /** Todos los repos (archivados incluidos), por posición. */
+  repos: RepoDto[];
 }
 export interface NewProject {
   name: string;
+  /** Ruta del primer repo. */
   path: string;
   defaultAgent: string;
   tags: string[];

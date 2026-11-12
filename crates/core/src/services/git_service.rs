@@ -388,9 +388,10 @@ mod tests {
         let vcs = Arc::new(FakeVcs::default());
         let projects = Arc::new(InMemoryProjectRepo::default());
         let repos = Arc::new(InMemoryRepoRepo::default());
-        let p = project("Demo", std::env::temp_dir().join("repo-demo"));
+        let path = std::env::temp_dir().join("repo-demo");
+        let p = project("Demo", path.clone());
         projects.insert(&p).unwrap();
-        let repo = seed_repo(repos.as_ref(), p.id, "back", p.path.clone());
+        let repo = seed_repo(repos.as_ref(), p.id, "back", path);
         vcs.add_repo(&repo.path);
         let sessions = Arc::new(InMemorySessionRepo::default());
         let pending = Arc::new(InMemorySessionPendingRepo::default());
@@ -506,9 +507,12 @@ mod tests {
     #[test]
     fn project_without_repo_is_skipped_and_git_errors_leave_delta_unknown() {
         let f = fx();
-        let other = project("Sin git", std::env::temp_dir().join("sin-git"));
-        f.projects.insert(&other).unwrap();
-        seed_repo(f.repos.as_ref(), other.id, "", other.path.clone());
+        let (other, _) = seed_project(
+            f.projects.as_ref(),
+            f.repos.as_ref(),
+            "Sin git",
+            std::env::temp_dir().join("sin-git"),
+        );
         let s = Session::start(other.id, "shell".into(), t(0));
         f.sessions.insert(&s).unwrap();
         f.bus.publish(&DomainEvent::SessionStarted(s.clone()));
@@ -622,9 +626,12 @@ mod tests {
     #[test]
     fn session_git_without_repo_marks_rows_and_runs_no_log() {
         let f = fx();
-        let other = project("Sin git", std::env::temp_dir().join("sin-git"));
-        f.projects.insert(&other).unwrap();
-        seed_repo(f.repos.as_ref(), other.id, "", other.path.clone());
+        let (other, _) = seed_project(
+            f.projects.as_ref(),
+            f.repos.as_ref(),
+            "Sin git",
+            std::env::temp_dir().join("sin-git"),
+        );
         let s = Session::start(other.id, "shell".into(), t(0));
         f.sessions.insert(&s).unwrap();
         f.vcs.fail_commits();
@@ -667,9 +674,12 @@ mod tests {
             f.svc.git_stats(&now, 5, None, None),
             Err(CoreError::Validation(_))
         ));
-        let sin = project("Sin git", std::env::temp_dir().join("sin-git"));
-        f.projects.insert(&sin).unwrap();
-        seed_repo(f.repos.as_ref(), sin.id, "", sin.path.clone());
+        seed_project(
+            f.projects.as_ref(),
+            f.repos.as_ref(),
+            "Sin git",
+            std::env::temp_dir().join("sin-git"),
+        );
         f.vcs
             .push_commit(commit("c1", "ana@x", t(-3600), &[("a.rs", 3, 1)]));
         f.vcs

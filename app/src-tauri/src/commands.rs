@@ -7,7 +7,7 @@ use orchestator_agent_claude_code::{
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
     Dashboard, GitReport, LaunchPlan, Milestone, MilestoneId, MilestonePatch, NewMilestone,
-    NewProject, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks, RepoId, Session,
+    NewProject, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks, Repo, RepoId, Session,
     SessionGit, SessionId, Step, StepId, Task, TaskId, TaskPatch, TaskStatus, TimeTotals,
     ToolStats, UsageTotals,
 };
@@ -30,10 +30,20 @@ pub fn err(e: CoreError) -> String {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RepoDto {
+    #[serde(flatten)]
+    pub repo: Repo,
+    /// La carpeta existe en disco.
+    pub exists: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectDto {
     #[serde(flatten)]
     pub project: Project,
-    pub path_exists: bool,
+    /// Todos los repos (archivados incluidos), por `position`.
+    pub repos: Vec<RepoDto>,
 }
 
 #[tauri::command]
@@ -47,13 +57,22 @@ pub fn project_list(
     include_archived: bool,
 ) -> Result<Vec<ProjectDto>, String> {
     let projects = state.projects.list(include_archived).map_err(err)?;
-    Ok(projects
+    projects
         .into_iter()
-        .map(|project| ProjectDto {
-            path_exists: project.path.is_dir(),
-            project,
+        .map(|project| {
+            let repos = state
+                .repos
+                .list(&project.id, true)
+                .map_err(err)?
+                .into_iter()
+                .map(|repo| RepoDto {
+                    exists: repo.path.is_dir(),
+                    repo,
+                })
+                .collect();
+            Ok(ProjectDto { project, repos })
         })
-        .collect())
+        .collect()
 }
 
 #[tauri::command]
@@ -343,12 +362,22 @@ pub fn task_dep_remove(
     state.tasks.remove_dep(&task_id, &blocked_by).map_err(err)
 }
 
+/// Plugin y setup mirados en el primer repo activo (se retira en el plan 8c).
 fn project_skills(state: &AppState, project_id: &ProjectId) -> Result<SkillsStatus, String> {
-    let project = state.projects.get(project_id).map_err(err)?;
-    Ok(detect_skills(
-        default_claude_home().as_deref(),
-        &project.path,
-    ))
+    state.projects.get(project_id).map_err(err)?;
+    let Some(first) = state
+        .repos
+        .list(project_id, false)
+        .map_err(err)?
+        .into_iter()
+        .next()
+    else {
+        return Ok(SkillsStatus {
+            plugin: false,
+            setup: false,
+        });
+    };
+    Ok(detect_skills(default_claude_home().as_deref(), &first.path))
 }
 
 #[tauri::command]

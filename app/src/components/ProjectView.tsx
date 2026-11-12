@@ -49,15 +49,18 @@ export function ProjectView({ project, agents, liveTerminals, onOpenAgent, onArc
       <header>
         <div>
           <h2>{project.name}</h2>
-          <code>{project.path}</code>
-          {!project.pathExists && <span className="error"> — la ruta no existe</span>}
+          <code>{project.repos.filter((r) => !r.archived)[0]?.path}</code>
           <div className="tags">{project.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>
         </div>
         <div className="row">
           <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
             {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
-          <button className="primary" disabled={!project.pathExists} onClick={() => onOpenAgent(project, agentId)}>
+          <button
+            className="primary"
+            disabled={!(project.repos.find((r) => !r.archived)?.exists ?? false)}
+            onClick={() => onOpenAgent(project, agentId)}
+          >
             Abrir agente
           </button>
           <button onClick={() => setEditing(true)}>Editar</button>

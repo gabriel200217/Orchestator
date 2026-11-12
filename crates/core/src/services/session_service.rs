@@ -585,7 +585,7 @@ mod tests {
         let s = start(&f);
         assert_eq!(s.agent_id, "fake");
         assert_eq!(f.pty.last().spec.program, "fake-agent");
-        assert_eq!(f.pty.last().spec.cwd, f.project.path);
+        assert_eq!(f.pty.last().spec.cwd, f.back.path);
         assert_eq!(f.repo.get(&s.id).unwrap().ended_at, None);
         assert_eq!(f.svc.live_count(), 1);
     }

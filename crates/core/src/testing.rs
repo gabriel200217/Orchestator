@@ -1339,3 +1339,25 @@ impl crate::services::LiveSessionCounter for FixedLive {
         self.0
     }
 }
+
+/// Crea y guarda un proyecto con su primer repo en `path`. Para tests.
+pub fn seed_project(
+    projects: &dyn ProjectRepo,
+    repos: &dyn RepoRepo,
+    name: &str,
+    path: PathBuf,
+) -> (Project, Repo) {
+    let project = Project::create(
+        crate::domain::NewProject {
+            name: name.into(),
+            path: path.clone(),
+            default_agent: "shell".into(),
+            tags: vec![],
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    projects.insert(&project).unwrap();
+    let repo = seed_repo(repos, project.id, "", path);
+    (project, repo)
+}

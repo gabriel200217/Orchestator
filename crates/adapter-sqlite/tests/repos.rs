@@ -18,8 +18,8 @@ fn project(name: &str) -> Project {
 }
 
 #[test]
-fn migration_009_is_the_latest() {
-    assert_eq!(latest_version(), 9);
+fn migration_010_is_the_latest() {
+    assert_eq!(latest_version(), 10);
 }
 
 #[test]
@@ -88,4 +88,13 @@ fn migration_009_creates_one_repo_per_project_and_links_sessions() {
         .query_row("SELECT repo_id FROM sessions", [], |r| r.get(0))
         .unwrap();
     assert_eq!(linked, list[0].id.to_string());
+    // La 010 borra la ruta del proyecto: ahora vive en su repo.
+    let path_cols: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('projects') WHERE name = 'path'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(path_cols, 0);
 }
