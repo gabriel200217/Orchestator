@@ -61,7 +61,7 @@ export function MetricsPanel({ projectId, repos }: { projectId: string; repos: R
         <p className="warn-text">Precio desconocido en {u.week.unpricedMessages} mensaje(s) esta semana: revisa pricing.toml.</p>
       )}
       {error && <p className="error">{String(error)}</p>}
-      <GitPanel projectId={projectId} />
+      <GitPanel projectId={projectId} repos={repos} />
       <table className="sessions">
         <thead>
           <tr><th aria-label="Herramientas" /><th>Inicio</th><th>Agente</th>{showRepo && <th>Repo</th>}<th>Activo</th><th>Total</th><th>Tokens</th><th>Costo</th>{showGit && <th>Git</th>}<th>Estado</th></tr>

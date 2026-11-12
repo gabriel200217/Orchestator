@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeRepos, archiveImpactText, defaultRepo, multiRepo, repoName, tabTitle } from "./repos";
+import { activeRepos, activeRepoFilter, archiveImpactText, defaultRepo, multiRepo, repoName, stepTabTitle, tabTitle } from "./repos";
 import type { RepoDto } from "./types";
 
 const repo = (id: string, position: number, archived = false): RepoDto => ({
@@ -41,6 +41,22 @@ describe("repos", () => {
     expect(tabTitle("BE", [repo("a", 0)], "a", "Shell")).toBe("BE · Shell");
     expect(tabTitle("BE", list, "front", "Shell")).toBe("BE · front · Shell");
     expect(tabTitle("BE", list, null, "Shell")).toBe("BE · back · Shell");
+  });
+
+  it("título de pestaña de un paso", () => {
+    expect(stepTabTitle("BE", [repo("a", 0)], "a", "Spec")).toBe("BE · Spec");
+    expect(stepTabTitle("BE", list, null, "Spec")).toBe("BE · Spec");
+    expect(stepTabTitle("BE", list, "front", "Spec")).toBe("BE · front · Spec");
+  });
+
+  it("filtro de repo activo", () => {
+    expect(activeRepoFilter(list, null)).toBeNull();
+    expect(activeRepoFilter(list, "front")).toBe("front");
+    // Archivado o desconocido: vuelve a todos.
+    expect(activeRepoFilter(list, "old")).toBeNull();
+    expect(activeRepoFilter(list, "zzz")).toBeNull();
+    // Con un solo repo activo no hay selector: tampoco filtro.
+    expect(activeRepoFilter([repo("a", 0), repo("b", 1, true)], "a")).toBeNull();
   });
 
   it("aviso al archivar", () => {

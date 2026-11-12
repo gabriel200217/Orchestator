@@ -87,7 +87,7 @@ export function ProjectView({ project, agents, liveTerminals, onOpenAgent, onArc
         <button role="tab" aria-selected={tab === "pipeline"} className={tab === "pipeline" ? "active" : ""} onClick={() => pick("pipeline")}>Pipeline</button>
         <button role="tab" aria-selected={tab === "metrics"} className={tab === "metrics" ? "active" : ""} onClick={() => pick("metrics")}>Métricas</button>
       </nav>
-      {tab === "tasks" && <TasksPanel projectId={project.id} />}
+      {tab === "tasks" && <TasksPanel projectId={project.id} repos={project.repos} />}
       {tab === "pipeline" && <PipelinePanel project={project} onOpenAgent={onOpenAgent} />}
       {tab === "metrics" && <MetricsPanel projectId={project.id} repos={project.repos} />}
     </section>

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
 import { loadPref, savePref } from "../../prefs";
 import { groupByMilestone } from "../../tasks";
+import type { RepoDto } from "../../types";
 import { MilestoneForm } from "./MilestoneForm";
 import { MilestoneGroup } from "./MilestoneGroup";
 import { ProgressBar } from "./ProgressBar";
@@ -10,7 +11,7 @@ import { useRun } from "./useRun";
 
 const HIDE_KEY = "tasks.hideClosed";
 
-export function TasksPanel({ projectId }: { projectId: string }) {
+export function TasksPanel({ projectId, repos }: { projectId: string; repos: RepoDto[] }) {
   const q = useQuery({ queryKey: ["tasks", projectId], queryFn: () => api.projectTasks(projectId) });
   const { run, error } = useRun(projectId);
   const [hide, setHide] = useState(() => loadPref(HIDE_KEY, ["0", "1"] as const, "0") === "1");
@@ -52,6 +53,7 @@ export function TasksPanel({ projectId }: { projectId: string }) {
           group={g}
           allTasks={data.tasks}
           milestones={data.milestones}
+          repos={repos}
           run={run}
         />
       ))}

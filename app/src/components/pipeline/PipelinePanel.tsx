@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
 import { INSTALL_COMMAND } from "../../pipeline";
+import { stepTabTitle } from "../../repos";
 import type { OpenExtra } from "../../terminals";
 import type { ProjectDto, StepView } from "../../types";
 import { SkillsBanner } from "./SkillsBanner";
@@ -26,9 +27,11 @@ export function PipelinePanel({ project, onOpenAgent }: Props) {
     run(async () => {
       const plan = await api.prepareLaunch(step.id);
       onOpenAgent(project, plan.agentId, {
-        title: `${project.name} · ${step.title}`,
+        title: stepTabTitle(project.name, project.repos, plan.repoId, step.title),
         prompt: plan.prompt,
         stepId: plan.stepId,
+        // null = todo el proyecto: abre en el primer repo y ve los demás.
+        repoId: plan.repoId,
       });
     });
 
@@ -50,7 +53,7 @@ export function PipelinePanel({ project, onOpenAgent }: Props) {
       ) : (
         <ol className="step-list">
           {steps.map((s) => (
-            <StepRow key={s.id} step={s} steps={steps} run={run} onLaunch={launch} />
+            <StepRow key={s.id} step={s} steps={steps} repos={project.repos} run={run} onLaunch={launch} />
           ))}
         </ol>
       )}

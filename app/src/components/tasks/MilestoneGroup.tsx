@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../../api";
 import type { TaskGroup } from "../../tasks";
-import type { MilestoneView, TaskView } from "../../types";
+import type { MilestoneView, RepoDto, TaskView } from "../../types";
 import { MilestoneForm } from "./MilestoneForm";
 import { ProgressBar } from "./ProgressBar";
 import { TaskRow } from "./TaskRow";
@@ -11,10 +11,11 @@ interface Props {
   group: TaskGroup;
   allTasks: TaskView[];
   milestones: MilestoneView[];
+  repos: RepoDto[];
   run: (action: () => Promise<unknown>) => Promise<boolean>;
 }
 
-export function MilestoneGroup({ projectId, group, allTasks, milestones, run }: Props) {
+export function MilestoneGroup({ projectId, group, allTasks, milestones, repos, run }: Props) {
   const m = group.milestone;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -52,7 +53,7 @@ export function MilestoneGroup({ projectId, group, allTasks, milestones, run }: 
       )}
       <ul className="task-list">
         {group.tasks.map((t, i) => (
-          <TaskRow key={t.id} task={t} tasks={allTasks} milestones={milestones} first={i === 0} last={i === group.tasks.length - 1} run={run} />
+          <TaskRow key={t.id} task={t} tasks={allTasks} milestones={milestones} repos={repos} first={i === 0} last={i === group.tasks.length - 1} run={run} />
         ))}
       </ul>
       <form

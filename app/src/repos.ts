@@ -28,6 +28,18 @@ export function tabTitle(projectName: string, repos: RepoDto[], repoId: string |
   return `${projectName} · ${repo?.name ?? "—"} · ${agentName}`;
 }
 
+/** "Proyecto · repo · Paso" si el paso tiene repo y hay varios; si no, "Proyecto · Paso". */
+export function stepTabTitle(projectName: string, repos: RepoDto[], repoId: string | null, stepTitle: string): string {
+  if (repoId === null || !multiRepo(repos)) return `${projectName} · ${stepTitle}`;
+  return `${projectName} · ${repoName(repos, repoId)} · ${stepTitle}`;
+}
+
+/** El filtro por repo si sigue siendo válido (varios repos y ese activo); si no, null = todos. */
+export function activeRepoFilter(repos: RepoDto[], repoId: string | null): string | null {
+  if (repoId === null || !multiRepo(repos)) return null;
+  return activeRepos(repos).some((r) => r.id === repoId) ? repoId : null;
+}
+
 /** Texto para confirmar un archivado: qué tareas y pasos se quedan sin repo. */
 export function archiveImpactText(i: ArchiveImpact): string {
   const parts: string[] = [];

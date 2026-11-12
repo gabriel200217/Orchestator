@@ -1,21 +1,26 @@
 import { useState } from "react";
 import { api } from "../../api";
+import { activeRepos, multiRepo, repoName } from "../../repos";
 import { wouldCycle } from "../../tasks";
-import type { Assignee, MilestoneView, TaskView } from "../../types";
+import type { Assignee, MilestoneView, RepoDto, TaskView } from "../../types";
 
 interface Props {
   task: TaskView;
   tasks: TaskView[];
   milestones: MilestoneView[];
+  repos: RepoDto[];
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   onClose: () => void;
 }
 
-export function TaskEditor({ task, tasks, milestones, run, onClose }: Props) {
+export function TaskEditor({ task, tasks, milestones, repos, run, onClose }: Props) {
   const [title, setTitle] = useState(task.title);
   const [body, setBody] = useState(task.body);
   const [milestoneId, setMilestoneId] = useState(task.milestoneId ?? "");
   const [assignee, setAssignee] = useState<Assignee | "">(task.assignee ?? "");
+  const [repoId, setRepoId] = useState(task.repoId ?? "");
+  const active = activeRepos(repos);
+  const archivedRepo = task.repoId !== null && !active.some((r) => r.id === task.repoId);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const candidates = tasks.filter((t) => t.id !== task.id && !task.dependsOn.includes(t.id));
 
@@ -27,7 +32,7 @@ export function TaskEditor({ task, tasks, milestones, run, onClose }: Props) {
         body,
         milestoneId: milestoneId === "" ? null : milestoneId,
         assignee: assignee === "" ? null : assignee,
-        repoId: task.repoId,
+        repoId: repoId === "" ? null : repoId,
       }),
     );
     if (ok) onClose();
@@ -53,6 +58,16 @@ export function TaskEditor({ task, tasks, milestones, run, onClose }: Props) {
             <option value="human">👤 Humano</option>
           </select>
         </label>
+        {(multiRepo(repos) || task.repoId !== null) && (
+          <label>
+            Repo{" "}
+            <select value={repoId} onChange={(e) => setRepoId(e.target.value)}>
+              <option value="">Todo el proyecto</option>
+              {active.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {archivedRepo && task.repoId && <option value={task.repoId}>{repoName(repos, task.repoId)} (archivado)</option>}
+            </select>
+          </label>
+        )}
       </div>
       <div className="deps">
         <strong>Depende de</strong>
