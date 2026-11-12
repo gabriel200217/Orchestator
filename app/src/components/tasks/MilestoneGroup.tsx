@@ -59,7 +59,7 @@ export function MilestoneGroup({ projectId, group, allTasks, milestones, run }: 
         onSubmit={async (e) => {
           e.preventDefault();
           if (draft.trim() === "") return;
-          const ok = await run(() => api.createTask({ projectId, milestoneId: m?.id ?? null, title: draft, body: "" }));
+          const ok = await run(() => api.createTask({ projectId, milestoneId: m?.id ?? null, title: draft, body: "", repoId: null }));
           if (ok) setDraft("");
         }}
       >

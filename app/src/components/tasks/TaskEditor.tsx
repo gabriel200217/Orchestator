@@ -27,6 +27,7 @@ export function TaskEditor({ task, tasks, milestones, run, onClose }: Props) {
         body,
         milestoneId: milestoneId === "" ? null : milestoneId,
         assignee: assignee === "" ? null : assignee,
+        repoId: task.repoId,
       }),
     );
     if (ok) onClose();

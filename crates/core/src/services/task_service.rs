@@ -329,6 +329,7 @@ mod tests {
                     milestone_id: milestone,
                     title: title.into(),
                     body: String::new(),
+                    repo_id: None,
                 })
                 .unwrap()
         }
@@ -400,6 +401,7 @@ mod tests {
                 milestone_id: Some(m.id),
                 title: "t".into(),
                 body: String::new(),
+                repo_id: None,
             })
             .unwrap_err();
         assert_eq!(
@@ -512,6 +514,7 @@ mod tests {
                 milestone_id: None,
                 title: "x".into(),
                 body: String::new(),
+                repo_id: None,
             })
             .unwrap();
         assert_eq!(
@@ -555,6 +558,7 @@ mod tests {
                 body: "b".into(),
                 milestone_id: Some(m.id),
                 assignee: Some(Assignee::Human),
+                repo_id: None,
             })
             .unwrap();
         assert_eq!(moved.title, "nueva");

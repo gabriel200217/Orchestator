@@ -5,7 +5,7 @@ import type { MilestoneView, ProjectTasks, TaskStatus, TaskView } from "./types"
 function task(id: string, status: TaskStatus = "backlog", milestoneId: string | null = null, dependsOn: string[] = []): TaskView {
   return {
     id, projectId: "p", milestoneId, title: id, body: "", status, assignee: null,
-    position: 0, createdAt: "", doneAt: null, dependsOn, blockedBy: [],
+    position: 0, createdAt: "", doneAt: null, dependsOn, blockedBy: [], repoId: null,
   };
 }
 function milestone(id: string): MilestoneView {

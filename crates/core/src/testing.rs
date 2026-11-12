@@ -1018,6 +1018,7 @@ mod task_store_tests {
             milestone_id: Some(m.id),
             title: title.into(),
             body: String::new(),
+            repo_id: None,
         };
         let a = Task::create(new("a"), 0, now).unwrap();
         let b = Task::create(new("b"), 1, now).unwrap();

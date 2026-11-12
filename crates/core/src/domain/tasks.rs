@@ -5,7 +5,7 @@ use std::str::FromStr;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{MilestoneId, ProjectId, TaskId};
+use crate::domain::{MilestoneId, ProjectId, RepoId, TaskId};
 use crate::{CoreError, CoreResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -165,6 +165,9 @@ pub struct Task {
     pub position: i64,
     pub created_at: DateTime<Utc>,
     pub done_at: Option<DateTime<Utc>>,
+    /// None = todo el proyecto.
+    #[serde(default)]
+    pub repo_id: Option<RepoId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,6 +178,9 @@ pub struct NewTask {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// None = todo el proyecto.
+    #[serde(default)]
+    pub repo_id: Option<RepoId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -185,6 +191,9 @@ pub struct TaskPatch {
     pub body: String,
     pub milestone_id: Option<MilestoneId>,
     pub assignee: Option<Assignee>,
+    /// None = todo el proyecto.
+    #[serde(default)]
+    pub repo_id: Option<RepoId>,
 }
 
 impl Task {
@@ -200,6 +209,7 @@ impl Task {
             position,
             created_at: now,
             done_at: None,
+            repo_id: input.repo_id,
         })
     }
 
@@ -327,6 +337,7 @@ mod tests {
                 milestone_id: None,
                 title: "t".into(),
                 body: String::new(),
+                repo_id: None,
             },
             0,
             now(),

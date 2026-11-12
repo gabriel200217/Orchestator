@@ -6,6 +6,8 @@ export interface Project {
   tags: string[];
   createdAt: string;
   archived: boolean;
+  /** Las sesiones en un repo concreto también ven los demás. */
+  agentsSeeAllRepos: boolean;
 }
 export interface ProjectDto extends Project {
   pathExists: boolean;
@@ -33,6 +35,10 @@ export interface Session {
   exitCode: number | null;
   resumedFrom: string | null;
   stepId: string | null;
+  /** Repo usado como cwd. */
+  repoId: string | null;
+  /** Se lanzó viendo todos los repos del proyecto. */
+  allRepos: boolean;
 }
 export interface TimeTotals {
   totalSecs: number;
@@ -170,6 +176,8 @@ export interface Task {
   position: number;
   createdAt: string;
   doneAt: string | null;
+  /** null = todo el proyecto. */
+  repoId: string | null;
 }
 export interface TaskView extends Task {
   dependsOn: string[];
@@ -185,6 +193,7 @@ export interface NewTask {
   milestoneId: string | null;
   title: string;
   body: string;
+  repoId: string | null;
 }
 export interface TaskPatch {
   id: string;
@@ -192,6 +201,7 @@ export interface TaskPatch {
   body: string;
   milestoneId: string | null;
   assignee: Assignee | null;
+  repoId: string | null;
 }
 export interface NewMilestone {
   projectId: string;
@@ -219,6 +229,8 @@ export interface Step {
   position: number;
   lastSessionId: string | null;
   updatedAt: string;
+  /** null = todo el proyecto. */
+  repoId: string | null;
 }
 export interface StepView extends Step {
   /** Dependencias todavía no hechas ni saltadas. */

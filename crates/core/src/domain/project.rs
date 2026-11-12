@@ -16,6 +16,9 @@ pub struct Project {
     pub tags: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub archived: bool,
+    /// Las sesiones en un repo concreto también ven los demás.
+    #[serde(default)]
+    pub agents_see_all_repos: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +41,7 @@ impl Project {
             tags: normalize_tags(input.tags),
             created_at: now,
             archived: false,
+            agents_see_all_repos: false,
         };
         project.validate()?;
         Ok(project)

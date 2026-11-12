@@ -9,7 +9,8 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::db::{Db, conv_err, storage};
 use crate::time::{from_ms, to_ms};
 
-const COLS: &str = "id, name, path, default_agent, tags, created_at, archived";
+const COLS: &str =
+    "id, name, path, default_agent, tags, created_at, archived, agents_see_all_repos";
 
 pub struct SqliteProjectRepo {
     db: Arc<Db>,
@@ -33,6 +34,7 @@ fn row_to_project(r: &Row<'_>) -> rusqlite::Result<Project> {
         tags: serde_json::from_str(&tags).map_err(|e| conv_err(4, e))?,
         created_at: from_ms(r.get(5)?),
         archived: r.get(6)?,
+        agents_see_all_repos: r.get(7)?,
     })
 }
 
@@ -42,7 +44,7 @@ impl ProjectRepo for SqliteProjectRepo {
         self.db
             .conn()
             .execute(
-                &format!("INSERT INTO projects ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"),
+                &format!("INSERT INTO projects ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"),
                 params![
                     p.id.to_string(),
                     p.name,
@@ -50,7 +52,8 @@ impl ProjectRepo for SqliteProjectRepo {
                     p.default_agent,
                     tags,
                     to_ms(p.created_at),
-                    p.archived
+                    p.archived,
+                    p.agents_see_all_repos
                 ],
             )
             .map_err(storage)?;
@@ -63,14 +66,16 @@ impl ProjectRepo for SqliteProjectRepo {
             .db
             .conn()
             .execute(
-                "UPDATE projects SET name = ?2, path = ?3, default_agent = ?4, tags = ?5, archived = ?6 WHERE id = ?1",
+                "UPDATE projects SET name = ?2, path = ?3, default_agent = ?4, tags = ?5, archived = ?6, \
+                 agents_see_all_repos = ?7 WHERE id = ?1",
                 params![
                     p.id.to_string(),
                     p.name,
                     p.path.to_string_lossy().into_owned(),
                     p.default_agent,
                     tags,
-                    p.archived
+                    p.archived,
+                    p.agents_see_all_repos
                 ],
             )
             .map_err(storage)?;
