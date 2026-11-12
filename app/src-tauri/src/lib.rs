@@ -109,6 +109,7 @@ pub fn run() {
             commands::steps_create_default,
             commands::step_prepare_launch,
             commands::step_set_prompt,
+            commands::step_set_repo,
             commands::step_mark_done,
             commands::step_skip,
             commands::step_unskip,

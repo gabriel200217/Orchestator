@@ -382,6 +382,15 @@ pub fn step_prepare_launch(state: State<'_, AppState>, id: StepId) -> Result<Lau
 }
 
 #[tauri::command]
+pub fn step_set_repo(
+    state: State<'_, AppState>,
+    id: StepId,
+    repo_id: Option<RepoId>,
+) -> Result<Step, String> {
+    state.steps.set_repo(&id, repo_id).map_err(err)
+}
+
+#[tauri::command]
 pub fn step_set_prompt(
     state: State<'_, AppState>,
     id: StepId,

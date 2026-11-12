@@ -309,6 +309,8 @@ pub struct LaunchPlan {
     pub project_id: ProjectId,
     pub agent_id: String,
     pub prompt: String,
+    /// Repo del paso; `None` = todo el proyecto.
+    pub repo_id: Option<RepoId>,
 }
 
 #[cfg(test)]

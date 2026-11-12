@@ -82,6 +82,7 @@ export const api = {
   createDefaultPipeline: (projectId: string) => invoke<ProjectPipeline>("steps_create_default", { projectId }),
   prepareLaunch: (id: string) => invoke<LaunchPlan>("step_prepare_launch", { id }),
   setStepPrompt: (id: string, prompt: string) => invoke<Step>("step_set_prompt", { id, prompt }),
+  setStepRepo: (id: string, repoId: string | null) => invoke<Step>("step_set_repo", { id, repoId }),
   markStepDone: (id: string) => invoke<Step>("step_mark_done", { id }),
   skipStep: (id: string) => invoke<Step>("step_skip", { id }),
   unskipStep: (id: string) => invoke<Step>("step_unskip", { id }),

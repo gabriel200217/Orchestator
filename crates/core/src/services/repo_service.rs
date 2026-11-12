@@ -253,6 +253,31 @@ pub fn check_repo_free(
     Ok(())
 }
 
+/// Un repo que se puede asignar a una tarea o un paso: existe, es del proyecto y no
+/// está archivado. `None` (todo el proyecto) siempre vale.
+pub fn check_assignable_repo(
+    repos: &dyn RepoRepo,
+    project_id: &ProjectId,
+    repo_id: Option<RepoId>,
+) -> CoreResult<()> {
+    let Some(id) = repo_id else {
+        return Ok(());
+    };
+    let repo = repos
+        .get(&id)?
+        .ok_or_else(|| CoreError::NotFound(format!("repo {id}")))?;
+    if repo.project_id != *project_id {
+        return Err(CoreError::Validation("el repo es de otro proyecto".into()));
+    }
+    if repo.archived {
+        return Err(CoreError::Validation(format!(
+            "el repo '{}' está archivado",
+            repo.name
+        )));
+    }
+    Ok(())
+}
+
 /// Repo usado como cwd por la sesión (el primero activo si no lo guardó).
 pub fn session_repo(repos: &dyn RepoRepo, s: &Session) -> CoreResult<Option<Repo>> {
     if let Some(id) = s.repo_id {

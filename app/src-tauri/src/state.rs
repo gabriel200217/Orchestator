@@ -68,6 +68,7 @@ impl AppState {
         let steps = Arc::new(StepService::new(StepDeps {
             projects: project_repo.clone(),
             steps: step_repo,
+            repos: repo_repo.clone(),
             clock: clock.clone(),
             events: events.clone(),
         }));
@@ -112,6 +113,7 @@ impl AppState {
                 projects: project_repo.clone(),
                 milestones: milestone_repo,
                 tasks: task_repo.clone(),
+                repos: repo_repo.clone(),
                 clock: clock.clone(),
                 events: events.clone(),
             }),

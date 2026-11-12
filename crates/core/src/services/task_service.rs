@@ -10,13 +10,15 @@ use crate::domain::{
     progress, would_cycle,
 };
 use crate::events::{DomainEvent, EventBus};
-use crate::ports::{Clock, MilestoneRepo, ProjectRepo, TaskRepo};
+use crate::ports::{Clock, MilestoneRepo, ProjectRepo, RepoRepo, TaskRepo};
+use crate::services::check_assignable_repo;
 use crate::{CoreError, CoreResult};
 
 pub struct TaskDeps {
     pub projects: Arc<dyn ProjectRepo>,
     pub milestones: Arc<dyn MilestoneRepo>,
     pub tasks: Arc<dyn TaskRepo>,
+    pub repos: Arc<dyn RepoRepo>,
     pub clock: Arc<dyn Clock>,
     pub events: Arc<EventBus>,
 }
@@ -110,6 +112,7 @@ impl TaskService {
     pub fn create_task(&self, input: NewTask) -> CoreResult<Task> {
         self.ensure_project(&input.project_id)?;
         self.check_milestone(&input.project_id, input.milestone_id)?;
+        check_assignable_repo(self.deps.repos.as_ref(), &input.project_id, input.repo_id)?;
         let pos = self.next_position(&input.project_id, input.milestone_id)?;
         let t = Task::create(input, pos, self.deps.clock.now())?;
         self.deps.tasks.insert(&t)?;
@@ -118,9 +121,15 @@ impl TaskService {
     }
 
     /// Cambia todo menos el estado. Si cambia de hito, va al final del nuevo.
+    /// El repo solo se valida si cambia: una tarea que apunta a un repo ya
+    /// archivado se puede editar sin tocarlo.
     pub fn update_task(&self, patch: TaskPatch) -> CoreResult<Task> {
         let mut t = self.task(&patch.id)?;
         self.check_milestone(&t.project_id, patch.milestone_id)?;
+        if patch.repo_id != t.repo_id {
+            check_assignable_repo(self.deps.repos.as_ref(), &t.project_id, patch.repo_id)?;
+            t.repo_id = patch.repo_id;
+        }
         t.title = clean_title(&patch.title)?;
         t.body = patch.body;
         t.assignee = patch.assignee;
@@ -281,13 +290,16 @@ mod tests {
     use crate::domain::{Assignee, NewProject, Progress, Project};
     use crate::events::DomainEvent;
     use crate::ports::ProjectRepo;
-    use crate::testing::{EventLog, FakeClock, InMemoryProjectRepo, InMemoryTaskStore};
+    use crate::testing::{
+        EventLog, FakeClock, InMemoryProjectRepo, InMemoryRepoRepo, InMemoryTaskStore, seed_repo,
+    };
     use chrono::{DateTime, NaiveDate, Utc};
 
     struct Fx {
         svc: TaskService,
         log: EventLog,
         pid: ProjectId,
+        repos: Arc<InMemoryRepoRepo>,
     }
 
     fn fx() -> Fx {
@@ -308,16 +320,19 @@ mod tests {
         let events = Arc::new(EventBus::new());
         let log = EventLog::default();
         log.attach(&events);
+        let repos = Arc::new(InMemoryRepoRepo::default());
         Fx {
             svc: TaskService::new(TaskDeps {
                 projects,
                 milestones: store.clone(),
                 tasks: store,
+                repos: repos.clone(),
                 clock: Arc::new(FakeClock::new(now)),
                 events,
             }),
             log,
             pid: p.id,
+            repos,
         }
     }
 
@@ -625,5 +640,103 @@ mod tests {
         f.svc.delete_milestone(&m.id).unwrap(); // 10
         assert_eq!(f.changed(), 10);
         assert!(f.svc.project_tasks(&ProjectId::new(), Fx::today()).is_err());
+    }
+
+    #[test]
+    fn task_repo_is_validated_on_create_and_update() {
+        let f = fx();
+        let r = seed_repo(
+            f.repos.as_ref(),
+            f.pid,
+            "back",
+            std::env::temp_dir().join("t-back"),
+        );
+        let t = f
+            .svc
+            .create_task(NewTask {
+                project_id: f.pid,
+                milestone_id: None,
+                title: "a".into(),
+                body: String::new(),
+                repo_id: Some(r.id),
+            })
+            .unwrap();
+        assert_eq!(t.repo_id, Some(r.id));
+        let foreign = seed_repo(
+            f.repos.as_ref(),
+            ProjectId::new(),
+            "x",
+            std::env::temp_dir().join("t-x"),
+        );
+        let patch = |repo_id| TaskPatch {
+            id: t.id,
+            title: "a".into(),
+            body: String::new(),
+            milestone_id: None,
+            assignee: None,
+            repo_id,
+        };
+        assert_eq!(
+            f.svc.update_task(patch(Some(foreign.id))).unwrap_err(),
+            CoreError::Validation("el repo es de otro proyecto".into())
+        );
+        assert_eq!(f.svc.update_task(patch(None)).unwrap().repo_id, None);
+        let err = f
+            .svc
+            .create_task(NewTask {
+                project_id: f.pid,
+                milestone_id: None,
+                title: "b".into(),
+                body: String::new(),
+                repo_id: Some(foreign.id),
+            })
+            .unwrap_err();
+        assert_eq!(
+            err,
+            CoreError::Validation("el repo es de otro proyecto".into())
+        );
+    }
+
+    #[test]
+    fn a_task_in_an_archived_repo_can_be_edited_without_moving_it() {
+        let f = fx();
+        let mut r = seed_repo(
+            f.repos.as_ref(),
+            f.pid,
+            "front",
+            std::env::temp_dir().join("t-front"),
+        );
+        let t = f
+            .svc
+            .create_task(NewTask {
+                project_id: f.pid,
+                milestone_id: None,
+                title: "a".into(),
+                body: String::new(),
+                repo_id: Some(r.id),
+            })
+            .unwrap();
+        r.archived = true;
+        f.repos.update(&r).unwrap();
+        let patch = |title: &str, repo_id| TaskPatch {
+            id: t.id,
+            title: title.into(),
+            body: String::new(),
+            milestone_id: None,
+            assignee: None,
+            repo_id,
+        };
+        // Mismo repo (archivado): se guarda sin validarlo.
+        let saved = f.svc.update_task(patch("renombrada", Some(r.id))).unwrap();
+        assert_eq!(
+            (saved.title.as_str(), saved.repo_id),
+            ("renombrada", Some(r.id))
+        );
+        // Pasar a "todo el proyecto" y volver al archivado no se permite.
+        assert_eq!(f.svc.update_task(patch("a", None)).unwrap().repo_id, None);
+        assert_eq!(
+            f.svc.update_task(patch("a", Some(r.id))).unwrap_err(),
+            CoreError::Validation("el repo 'front' está archivado".into())
+        );
     }
 }

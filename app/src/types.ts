@@ -250,6 +250,8 @@ export interface LaunchPlan {
   projectId: string;
   agentId: string;
   prompt: string;
+  /** null = todo el proyecto. */
+  repoId: string | null;
 }
 export interface SkillsStatus {
   plugin: boolean;
