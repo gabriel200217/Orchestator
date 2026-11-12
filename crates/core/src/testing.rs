@@ -1285,3 +1285,12 @@ mod repo_fake_tests {
         assert_eq!(repos.list_all_active().unwrap().len(), 1);
     }
 }
+
+/// Contador de terminales vivas fijo.
+pub struct FixedLive(pub usize);
+
+impl crate::services::LiveSessionCounter for FixedLive {
+    fn live_in_repo(&self, _repo_id: &RepoId) -> usize {
+        self.0
+    }
+}

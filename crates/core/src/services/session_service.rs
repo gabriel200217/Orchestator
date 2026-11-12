@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::domain::{ActivitySegment, ProjectId, Session, SessionId, StepId};
+use crate::domain::{ActivitySegment, ProjectId, RepoId, Session, SessionId, StepId};
 use crate::events::{DomainEvent, EventBus};
 use crate::ports::{
     Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, SessionRepo,
@@ -297,6 +297,16 @@ impl SessionService {
         self.live.lock().unwrap().len()
     }
 
+    /// Terminales vivas que se abrieron en `repo_id`.
+    pub fn live_in_repo(&self, repo_id: &RepoId) -> usize {
+        self.live
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|e| e.session.repo_id == Some(*repo_id))
+            .count()
+    }
+
     pub fn history(&self, project_id: &ProjectId, limit: usize) -> CoreResult<Vec<Session>> {
         self.deps.sessions.list_by_project(project_id, limit)
     }
@@ -340,6 +350,12 @@ impl SessionService {
             .replace_segments(&s.id, tracker.segments())?;
         self.deps.sessions.update(&s)?;
         Ok(s)
+    }
+}
+
+impl crate::services::LiveSessionCounter for SessionService {
+    fn live_in_repo(&self, repo_id: &RepoId) -> usize {
+        SessionService::live_in_repo(self, repo_id)
     }
 }
 
