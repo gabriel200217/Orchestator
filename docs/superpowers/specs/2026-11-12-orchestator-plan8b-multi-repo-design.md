@@ -33,7 +33,7 @@ qué repo pertenecen.
    con terminales vivas. Un repo archivado se puede recuperar.
 5. **Continuar una conversación** se hace siempre en el repo de la sesión original, porque
    Claude Code busca el transcript por `cwd`.
-6. Una ruta no puede estar en dos repos activos, de ningún proyecto, y dos repos activos no
+6. Una ruta no puede estar en dos repos activos de proyectos no archivados, y dos repos activos no
    pueden anidarse (uno dentro de otro), porque git contaría los commits dos veces. Dos
    subcarpetas hermanas de un mismo repo git (monorepo) sí se permiten.
 
@@ -79,14 +79,16 @@ pub trait RepoRepo: Send + Sync {
     fn update(&self, repo: &Repo) -> CoreResult<()>;          // NotFound si no existe
     fn get(&self, id: &RepoId) -> CoreResult<Option<Repo>>;
     fn list(&self, project_id: &ProjectId, include_archived: bool) -> CoreResult<Vec<Repo>>; // por position
-    fn list_active_all(&self) -> CoreResult<Vec<Repo>>;       // para ruta repetida y anidado
-    /// Archiva el repo y pasa a `repo_id = NULL` sus tareas y pasos no terminados, en una transacción.
-    fn archive(&self, id: &RepoId) -> CoreResult<()>;
+    fn list_all_active(&self) -> CoreResult<Vec<Repo>>;       // para ruta repetida y anidado
+    /// Intercambia las posiciones de dos repos en una transacción.
+    fn swap_positions(&self, a: &RepoId, b: &RepoId) -> CoreResult<()>;
 }
 ```
 
-`ProjectRepo::insert` recibe además el primer repo y los guarda en una transacción
-(`insert(&Project, &Repo)`), para que un proyecto nunca exista sin repos.
+`ProjectRepo` no cambia de firma: `ProjectService::create` guarda primero el proyecto y luego su
+primer repo (dos escrituras). Archivar lo orquesta `RepoService`: primero pasa a sin repo las
+tareas y pasos abiertos (con `TaskRepo::update`/`StepRepo::update`) y al final marca el repo
+como archivado; si falla a medias, el repo sigue activo y solo se perdió la asignación.
 
 ### `RepoService` (nuevo)
 
@@ -170,7 +172,7 @@ fn has_conversation(&self, cwd: &Path, session_id: SessionId) -> bool;
 
 ## Persistencia (`adapter-sqlite`)
 
-Migración 009, en dos partes dentro del mismo paso del migrador:
+Migración 009, en dos partes dentro del mismo paso del migrador (SQL + relleno en Rust):
 
 ```sql
 CREATE TABLE repos (
@@ -191,7 +193,8 @@ ALTER TABLE steps ADD COLUMN repo_id TEXT REFERENCES repos(id);
 
 Después, en Rust y en la misma transacción: por cada proyecto se crea un repo con id
 `RepoId::new()`, el nombre de la carpeta de `projects.path`, `position = 0`, y se ponen sus
-sesiones a `repo_id` = ese repo. Por último, `ALTER TABLE projects DROP COLUMN path`. Hoy el
+sesiones a `repo_id` = ese repo. La columna `projects.path` se borra en una migración aparte,
+`010_drop_project_path.sql` (`ALTER TABLE projects DROP COLUMN path`), cuando el código ya no la usa. Hoy el
 migrador (`crates/adapter-sqlite/src/db.rs`) es una lista de `include_str!` en la que el
 índice + 1 es el `user_version`. Pasa a ser una lista de
 `enum Migration { Sql(&'static str), Rust(fn(&Transaction) -> rusqlite::Result<()>) }`: la 009
@@ -207,7 +210,7 @@ mismo helper de dominio que usa `RepoService`.
   `repo_archive`, `repo_restore`, `project_set_see_all_repos` y `step_set_repo`.
 - `session_start` gana `repo_id`. `step_prepare_launch` devuelve el `repo_id` del paso en
   `LaunchPlan`. `task_create`/`task_update` aceptan `repo_id`.
-- `git_stats`/`project_git` ganan `repo_id`.
+- `git_stats` gana `repo_id`.
 - `skills_status` usa la ruta del primer repo activo (se retira en el 8c).
 
 ## UI (`app/src`)
@@ -249,7 +252,7 @@ mismo helper de dominio que usa `RepoService`.
   - Git con varios repos usando `FakeVcs` (`testing.rs`): fotos sumadas, commits por sesión con
     `all_repos`, `git_stats` con y sin `repo_id`, `without_repo`.
 - `adapter-sqlite`: la migración 009 sobre una base con datos del 008 (cada proyecto tiene su
-  repo y sus sesiones apuntan a él, sin `projects.path`), y el `archive` transaccional.
+  repo y sus sesiones apuntan a él, sin `projects.path`), y `swap_positions`.
 - `agent-claude-code`: `cwd` de `ctx`, `--add-dir` por cada `extra_dir` existente,
   `has_conversation` con `cwd`.
 - `agent-generic`: `cwd` de `ctx`.
