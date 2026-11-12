@@ -76,7 +76,8 @@ impl ProjectRepo for InMemoryProjectRepo {
 }
 
 /// Agente que devuelve siempre `program` sin tocar el sistema de archivos.
-/// Sus argumentos reflejan el `LaunchCtx`: `--session <id> [--resume <prev>] [--prompt <p>]`.
+/// Sus argumentos reflejan el `LaunchCtx`:
+/// `[--add-dir <d>]… --session <id> [--resume <prev>] [--prompt <p>]`.
 pub struct StaticAgent {
     pub id: String,
     pub program: String,
@@ -121,8 +122,12 @@ impl AgentAdapter for StaticAgent {
     fn name(&self) -> &str {
         &self.id
     }
-    fn command(&self, project: &Project, ctx: &LaunchCtx) -> CoreResult<CommandSpec> {
-        let mut args = vec!["--session".to_string(), ctx.session_id.to_string()];
+    fn command(&self, _project: &Project, ctx: &LaunchCtx) -> CoreResult<CommandSpec> {
+        let mut args = Vec::new();
+        for d in &ctx.extra_dirs {
+            args.extend(["--add-dir".to_string(), d.to_string_lossy().into_owned()]);
+        }
+        args.extend(["--session".to_string(), ctx.session_id.to_string()]);
         if let Some(prev) = ctx.resume_from {
             args.extend(["--resume".to_string(), prev.to_string()]);
         }
@@ -132,14 +137,14 @@ impl AgentAdapter for StaticAgent {
         Ok(CommandSpec {
             program: self.program.clone(),
             args,
-            cwd: project.path.clone(),
+            cwd: ctx.cwd.clone(),
             env: vec![],
         })
     }
     fn supports_resume(&self) -> bool {
         self.resumable
     }
-    fn has_conversation(&self, _project: &Project, session_id: SessionId) -> bool {
+    fn has_conversation(&self, _cwd: &Path, session_id: SessionId) -> bool {
         !self.empty.lock().unwrap().contains(&session_id)
     }
     fn telemetry(&self, _ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {

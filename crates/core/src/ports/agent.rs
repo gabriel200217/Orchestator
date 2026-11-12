@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -14,12 +14,17 @@ pub struct LaunchCtx {
     pub resume_from: Option<SessionId>,
     /// Prompt con el que arranca el agente (p. ej. `/to-spec`). No se usa al continuar.
     pub initial_prompt: Option<String>,
+    /// Carpeta donde arranca el agente (la del repo).
+    pub cwd: PathBuf,
+    /// Otras carpetas que el agente puede ver (`--add-dir`).
+    pub extra_dirs: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TelemetryCtx {
     pub session_id: SessionId,
-    pub project_path: PathBuf,
+    /// Carpeta donde se lanzó la sesión (Claude Code guarda los transcripts por `cwd`).
+    pub cwd: PathBuf,
 }
 
 /// Lo nuevo que encontró una fuente de telemetría en un sondeo.
@@ -40,7 +45,7 @@ pub trait TelemetrySource: Send {
 pub trait AgentAdapter: Send + Sync {
     fn id(&self) -> &str;
     fn name(&self) -> &str;
-    /// Construye el comando a lanzar para `project`. Debe fallar con
+    /// Construye el comando a lanzar en `ctx.cwd`. Debe fallar con
     /// `CoreError::Agent` si el ejecutable no existe.
     fn command(&self, project: &Project, ctx: &LaunchCtx) -> CoreResult<CommandSpec>;
     /// Si el agente puede continuar una conversación anterior (`ctx.resume_from`).
@@ -49,7 +54,7 @@ pub trait AgentAdapter: Send + Sync {
     }
     /// Si la sesión `session_id` dejó una conversación que se pueda continuar
     /// (Claude Code solo la guarda cuando se manda el primer mensaje).
-    fn has_conversation(&self, _project: &Project, _session_id: SessionId) -> bool {
+    fn has_conversation(&self, _cwd: &Path, _session_id: SessionId) -> bool {
         true
     }
     /// Fuente de telemetría de la sesión, si el agente la ofrece.

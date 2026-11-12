@@ -76,7 +76,7 @@ impl SessionService {
     fn saved_conversation(
         &self,
         agent: &dyn crate::ports::AgentAdapter,
-        project: &crate::domain::Project,
+        cwd: &std::path::Path,
         from: SessionId,
     ) -> CoreResult<SessionId> {
         let mut seen = std::collections::HashSet::new();
@@ -85,7 +85,7 @@ impl SessionService {
             if !seen.insert(id) {
                 break;
             }
-            if agent.has_conversation(project, id) {
+            if agent.has_conversation(cwd, id) {
                 return Ok(id);
             }
             current = self.deps.sessions.find(&id)?.and_then(|s| s.resumed_from);
@@ -143,7 +143,7 @@ impl SessionService {
             )));
         }
         let resume_from = match resume_from {
-            Some(id) => Some(self.saved_conversation(agent.as_ref(), &project, id)?),
+            Some(id) => Some(self.saved_conversation(agent.as_ref(), &project.path, id)?),
             None => None,
         };
 
@@ -161,11 +161,13 @@ impl SessionService {
                 } else {
                     opts.prompt.filter(|p| !p.trim().is_empty())
                 },
+                cwd: project.path.clone(),
+                extra_dirs: vec![],
             },
         )?;
         let telemetry = agent.telemetry(&TelemetryCtx {
             session_id: session.id,
-            project_path: project.path.clone(),
+            cwd: project.path.clone(),
         });
         let tracker = Arc::new(Mutex::new(ActivityTracker::new(self.deps.idle)));
         tracker.lock().unwrap().record(now);

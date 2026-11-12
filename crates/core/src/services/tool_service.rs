@@ -71,7 +71,7 @@ impl ToolService {
             let source = match (self.agents.get(&session.agent_id), project) {
                 (Some(agent), Some(project)) => agent.telemetry(&TelemetryCtx {
                     session_id: session.id,
-                    project_path: project.path.clone(),
+                    cwd: project.path.clone(),
                 }),
                 _ => None,
             };

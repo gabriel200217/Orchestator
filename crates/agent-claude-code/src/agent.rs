@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use orchestator_core::domain::{Project, SessionId};
 use orchestator_core::ports::{
@@ -44,11 +44,11 @@ impl AgentAdapter for ClaudeCodeAgent {
         "Claude Code"
     }
 
-    fn command(&self, project: &Project, ctx: &LaunchCtx) -> CoreResult<CommandSpec> {
-        if !project.path.is_dir() {
+    fn command(&self, _project: &Project, ctx: &LaunchCtx) -> CoreResult<CommandSpec> {
+        if !ctx.cwd.is_dir() {
             return Err(CoreError::Validation(format!(
-                "la carpeta del proyecto no existe: {}",
-                project.path.display()
+                "la carpeta no existe: {}",
+                ctx.cwd.display()
             )));
         }
         let program = which::which(&self.program).map_err(|_| {
@@ -62,6 +62,10 @@ impl AgentAdapter for ClaudeCodeAgent {
                 "--fork-session".into(),
             ]);
         }
+        // `--add-dir` es variádico: va antes de otra opción para no tragarse el prompt.
+        for dir in ctx.extra_dirs.iter().filter(|d| d.is_dir()) {
+            args.extend(["--add-dir".to_string(), dir.to_string_lossy().into_owned()]);
+        }
         args.extend(["--session-id".to_string(), ctx.session_id.to_string()]);
         if let Some(prompt) = &ctx.initial_prompt {
             args.push(prompt.clone());
@@ -69,7 +73,7 @@ impl AgentAdapter for ClaudeCodeAgent {
         Ok(CommandSpec {
             program: program.to_string_lossy().into_owned(),
             args,
-            cwd: project.path.clone(),
+            cwd: ctx.cwd.clone(),
             env: vec![],
         })
     }
@@ -80,9 +84,9 @@ impl AgentAdapter for ClaudeCodeAgent {
 
     /// Claude Code crea el transcript con el primer mensaje: sin él no hay nada
     /// que `--resume` pueda encontrar ("not found").
-    fn has_conversation(&self, project: &Project, session_id: SessionId) -> bool {
+    fn has_conversation(&self, cwd: &Path, session_id: SessionId) -> bool {
         self.projects_root
-            .join(crate::encode_project_dir(&project.path))
+            .join(crate::encode_project_dir(cwd))
             .join(format!("{session_id}.jsonl"))
             .is_file()
     }
@@ -94,7 +98,7 @@ impl AgentAdapter for ClaudeCodeAgent {
     fn telemetry(&self, ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {
         Some(Box::new(ClaudeTranscriptSource::new(
             &self.projects_root,
-            &ctx.project_path,
+            &ctx.cwd,
             ctx.session_id,
         )))
     }
@@ -105,7 +109,6 @@ mod tests {
     use super::*;
     use chrono::Utc;
     use orchestator_core::domain::NewProject;
-    use std::path::Path;
 
     fn project_at(path: PathBuf) -> Project {
         Project::create(
@@ -118,6 +121,16 @@ mod tests {
             Utc::now(),
         )
         .unwrap()
+    }
+
+    fn ctx_for(cwd: &Path) -> LaunchCtx {
+        LaunchCtx {
+            session_id: SessionId::new(),
+            resume_from: None,
+            initial_prompt: None,
+            cwd: cwd.to_path_buf(),
+            extra_dirs: vec![],
+        }
     }
 
     fn agent(root: &Path) -> ClaudeCodeAgent {
@@ -138,11 +151,7 @@ mod tests {
     #[test]
     fn new_conversation_pins_the_session_id() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = LaunchCtx {
-            session_id: SessionId::new(),
-            resume_from: None,
-            initial_prompt: None,
-        };
+        let ctx = ctx_for(dir.path());
         let spec = agent(dir.path())
             .command(&project_at(dir.path().to_path_buf()), &ctx)
             .unwrap();
@@ -157,11 +166,8 @@ mod tests {
     #[test]
     fn the_initial_prompt_goes_last() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = LaunchCtx {
-            session_id: SessionId::new(),
-            resume_from: None,
-            initial_prompt: Some("/to-tickets".into()),
-        };
+        let mut ctx = ctx_for(dir.path());
+        ctx.initial_prompt = Some("/to-tickets".into());
         let spec = agent(dir.path())
             .command(&project_at(dir.path().to_path_buf()), &ctx)
             .unwrap();
@@ -179,11 +185,8 @@ mod tests {
     fn continuing_forks_the_previous_conversation() {
         let dir = tempfile::tempdir().unwrap();
         let prev = SessionId::new();
-        let ctx = LaunchCtx {
-            session_id: SessionId::new(),
-            resume_from: Some(prev),
-            initial_prompt: None,
-        };
+        let mut ctx = ctx_for(dir.path());
+        ctx.resume_from = Some(prev);
         let spec = agent(dir.path())
             .command(&project_at(dir.path().to_path_buf()), &ctx)
             .unwrap();
@@ -200,51 +203,76 @@ mod tests {
     }
 
     #[test]
-    fn missing_program_or_dir_are_errors() {
+    fn command_uses_ctx_cwd_and_add_dir_before_session_id() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = LaunchCtx {
-            session_id: SessionId::new(),
-            resume_from: None,
-            initial_prompt: None,
-        };
+        let other = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("no-existe");
+        let mut ctx = ctx_for(dir.path());
+        ctx.extra_dirs = vec![other.path().to_path_buf(), missing];
+        ctx.initial_prompt = Some("/to-spec".into());
+        let spec = agent(dir.path())
+            .command(&project_at(dir.path().to_path_buf()), &ctx)
+            .unwrap();
+        assert_eq!(spec.cwd, dir.path());
+        let add = spec.args.iter().position(|a| a == "--add-dir").unwrap();
+        assert_eq!(spec.args[add + 1], other.path().to_string_lossy());
+        assert_eq!(
+            spec.args.iter().filter(|a| *a == "--add-dir").count(),
+            1,
+            "omite el que no existe"
+        );
+        let sid = spec.args.iter().position(|a| a == "--session-id").unwrap();
+        assert!(add < sid);
+        assert_eq!(spec.args.last().unwrap(), "/to-spec");
+    }
+
+    #[test]
+    fn command_fails_when_cwd_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx_for(&dir.path().join("nada"));
+        let err = agent(dir.path())
+            .command(&project_at(dir.path().to_path_buf()), &ctx)
+            .unwrap_err();
+        assert!(matches!(err, CoreError::Validation(_)));
+    }
+
+    #[test]
+    fn missing_program_is_an_agent_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx_for(dir.path());
         let no_bin = ClaudeCodeAgent::new(dir.path().to_path_buf())
             .with_program("definitely-not-claude-orch");
         assert!(matches!(
             no_bin.command(&project_at(dir.path().to_path_buf()), &ctx),
             Err(CoreError::Agent(_))
         ));
-        let missing = std::env::temp_dir().join("orchestator-missing-dir-c1a0");
-        assert!(matches!(
-            agent(dir.path()).command(&project_at(missing), &ctx),
-            Err(CoreError::Validation(_))
-        ));
     }
 
     #[test]
     fn a_conversation_exists_only_once_its_transcript_does() {
         let root = tempfile::tempdir().unwrap();
-        let project = project_at(PathBuf::from(r"E:\Orchestator"));
+        let cwd = PathBuf::from(r"E:\Orchestator");
         let id = SessionId::new();
         let a = ClaudeCodeAgent::new(root.path().to_path_buf());
-        assert!(!a.has_conversation(&project, id));
+        assert!(!a.has_conversation(&cwd, id));
         let file = root
             .path()
-            .join(crate::encode_project_dir(&project.path))
+            .join(crate::encode_project_dir(&cwd))
             .join(format!("{id}.jsonl"));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "").unwrap();
-        assert!(a.has_conversation(&project, id));
-        assert!(!a.has_conversation(&project, SessionId::new()));
+        assert!(a.has_conversation(&cwd, id));
+        assert!(!a.has_conversation(&cwd, SessionId::new()));
     }
 
     #[test]
     fn telemetry_reads_the_session_transcript_under_the_root() {
         let root = tempfile::tempdir().unwrap();
-        let project = PathBuf::from(r"E:\Orchestator");
+        let cwd = PathBuf::from(r"E:\Orchestator");
         let id = SessionId::new();
         let file = root
             .path()
-            .join(crate::encode_project_dir(&project))
+            .join(crate::encode_project_dir(&cwd))
             .join(format!("{id}.jsonl"));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(
@@ -255,7 +283,7 @@ mod tests {
         let mut source = ClaudeCodeAgent::new(root.path().to_path_buf())
             .telemetry(&TelemetryCtx {
                 session_id: id,
-                project_path: project,
+                cwd,
             })
             .expect("claude-code ofrece telemetría");
         assert_eq!(source.poll().unwrap().usage.len(), 1);
