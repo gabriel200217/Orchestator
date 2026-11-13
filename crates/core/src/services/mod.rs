@@ -9,6 +9,7 @@ mod step_service;
 mod task_service;
 mod telemetry_service;
 mod tool_service;
+mod tracker_service;
 
 pub use activity_tracker::*;
 pub use dashboard_service::*;
@@ -21,3 +22,4 @@ pub use step_service::*;
 pub use task_service::*;
 pub use telemetry_service::*;
 pub use tool_service::*;
+pub use tracker_service::*;

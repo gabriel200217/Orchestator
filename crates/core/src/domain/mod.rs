@@ -10,6 +10,7 @@ mod session;
 mod steps;
 mod tasks;
 mod tools;
+mod tracker;
 mod usage;
 
 pub use comments::*;
@@ -23,4 +24,5 @@ pub use session::*;
 pub use steps::*;
 pub use tasks::*;
 pub use tools::*;
+pub use tracker::*;
 pub use usage::*;

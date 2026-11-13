@@ -1522,3 +1522,101 @@ impl ToolServer for FakeToolServer {
         self.revoked.lock().unwrap().push(*session_id);
     }
 }
+
+// ---------------------------------------------------------------- Tracker
+
+use crate::services::{DocDeps, DocService, TaskDeps, TaskService, TrackerDeps, TrackerService};
+
+/// Proyecto "Demo" con repos `back` y `front`, servicios en memoria y una sesión en `back`.
+pub struct TrackerFx {
+    pub tracker: Arc<TrackerService>,
+    pub tasks: Arc<TaskService>,
+    pub docs: Arc<DocService>,
+    pub projects: Arc<InMemoryProjectRepo>,
+    pub repos: Arc<InMemoryRepoRepo>,
+    pub steps: Arc<InMemoryStepRepo>,
+    pub log: EventLog,
+    pub project: Project,
+    pub back: Repo,
+    pub front: Repo,
+    pub caller: AgentCaller,
+}
+
+pub fn tracker_fx() -> TrackerFx {
+    let now: DateTime<Utc> = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(now));
+    let projects = Arc::new(InMemoryProjectRepo::default());
+    let project = Project::create(
+        crate::domain::NewProject {
+            name: "Demo".into(),
+            path: std::env::temp_dir().join("tracker-back"),
+            default_agent: "shell".into(),
+            tags: vec![],
+        },
+        now,
+    )
+    .unwrap();
+    projects.insert(&project).unwrap();
+    let repos = Arc::new(InMemoryRepoRepo::default());
+    let back = seed_repo(
+        repos.as_ref(),
+        project.id,
+        "back",
+        std::env::temp_dir().join("tracker-back"),
+    );
+    let front = seed_repo(
+        repos.as_ref(),
+        project.id,
+        "front",
+        std::env::temp_dir().join("tracker-front"),
+    );
+    let events = Arc::new(EventBus::new());
+    let log = EventLog::default();
+    log.attach(&events);
+    let store = Arc::new(InMemoryTaskStore::default());
+    let tasks = Arc::new(TaskService::new(TaskDeps {
+        projects: projects.clone(),
+        milestones: store.clone(),
+        tasks: store.clone(),
+        comments: store,
+        repos: repos.clone(),
+        clock: clock.clone(),
+        events: events.clone(),
+    }));
+    let docs = Arc::new(DocService::new(DocDeps {
+        projects: projects.clone(),
+        docs: Arc::new(InMemoryDocRepo::default()),
+        repos: repos.clone(),
+        clock: clock.clone(),
+        events,
+    }));
+    let steps = Arc::new(InMemoryStepRepo::default());
+    let tracker = Arc::new(TrackerService::new(TrackerDeps {
+        tasks: tasks.clone(),
+        docs: docs.clone(),
+        projects: projects.clone(),
+        repos: repos.clone(),
+        steps: steps.clone(),
+        clock,
+    }));
+    let caller = AgentCaller {
+        session_id: SessionId::new(),
+        project_id: project.id,
+        repo_id: Some(back.id),
+        all_repos: false,
+        step_id: None,
+    };
+    TrackerFx {
+        tracker,
+        tasks,
+        docs,
+        projects,
+        repos,
+        steps,
+        log,
+        project,
+        back,
+        front,
+        caller,
+    }
+}
