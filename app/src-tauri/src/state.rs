@@ -11,16 +11,16 @@ use orchestator_core::ports::{Clock, SessionRepo, SystemClock, ToolServer};
 use orchestator_core::registry::AgentRegistry;
 use orchestator_core::services::{
     DashboardService, DocDeps, DocService, GitDeps, GitService, ProjectService, RepoDeps,
-    RepoService, SessionDeps, SessionService, StepDeps, StepService, TaskDeps, TaskService,
-    TelemetryService, ToolService, TrackerDeps, TrackerService,
+    RepoService, RoleDeps, RoleService, SessionDeps, SessionService, StepDeps, StepService,
+    TaskDeps, TaskService, TelemetryService, ToolService, TrackerDeps, TrackerService,
 };
 use orchestator_git::GitCli;
 use orchestator_mcp::McpServer;
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
     Db, SqliteActivityRepo, SqliteCommentRepo, SqliteDocRepo, SqliteMilestoneRepo,
-    SqliteProjectRepo, SqliteRepoRepo, SqliteSessionPendingRepo, SqliteSessionRepo, SqliteStepRepo,
-    SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
+    SqliteProjectRepo, SqliteRepoRepo, SqliteRolePromptRepo, SqliteSessionPendingRepo,
+    SqliteSessionRepo, SqliteStepRepo, SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
 };
 
 pub const IDLE_MINUTES: i64 = 5;
@@ -59,6 +59,7 @@ impl AppState {
         let repo_repo = Arc::new(SqliteRepoRepo::new(db.clone()));
         let comment_repo = Arc::new(SqliteCommentRepo::new(db.clone()));
         let doc_repo = Arc::new(SqliteDocRepo::new(db.clone()));
+        let role_prompt_repo = Arc::new(SqliteRolePromptRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
@@ -107,6 +108,11 @@ impl AppState {
             steps: step_repo.clone(),
             clock: clock.clone(),
         }));
+        let roles = Arc::new(RoleService::new(RoleDeps {
+            projects: project_repo.clone(),
+            prompts: role_prompt_repo,
+            clock: clock.clone(),
+        }));
         // Sin servidor, la app funciona igual: las sesiones se abren sin herramientas.
         let tool_server: Option<Arc<dyn ToolServer>> = match McpServer::start(tracker) {
             Ok(server) => Some(server),
@@ -149,6 +155,7 @@ impl AppState {
             telemetry: telemetry.clone(),
             events: events.clone(),
             tool_server,
+            roles,
         });
 
         let repos = RepoService::new(RepoDeps {

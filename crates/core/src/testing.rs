@@ -77,7 +77,7 @@ impl ProjectRepo for InMemoryProjectRepo {
 
 /// Agente que devuelve siempre `program` sin tocar el sistema de archivos.
 /// Sus argumentos reflejan el `LaunchCtx`:
-/// `[--add-dir <d>]… [--mcp <token>] --session <id> [--resume <prev>] [--prompt <p>]`.
+/// `[--add-dir <d>]… [--mcp <token>] [--role <texto>] --session <id> [--resume <prev>] [--prompt <p>]`.
 pub struct StaticAgent {
     pub id: String,
     pub program: String,
@@ -87,6 +87,7 @@ pub struct StaticAgent {
     empty: Arc<Mutex<HashSet<SessionId>>>,
     tools: bool,
     cleanups: Arc<Mutex<Vec<SessionId>>>,
+    roles: bool,
 }
 
 impl StaticAgent {
@@ -99,6 +100,7 @@ impl StaticAgent {
             empty: Arc::default(),
             tools: false,
             cleanups: Arc::default(),
+            roles: false,
         }
     }
 
@@ -124,6 +126,12 @@ impl StaticAgent {
         self.cleanups = cleanups;
         self
     }
+
+    /// Admite roles: el prompt de sistema llega como `--role <texto>`.
+    pub fn with_roles(mut self) -> Self {
+        self.roles = true;
+        self
+    }
 }
 
 impl AgentAdapter for StaticAgent {
@@ -140,6 +148,9 @@ impl AgentAdapter for StaticAgent {
         }
         if let Some(t) = &ctx.tools {
             args.extend(["--mcp".to_string(), t.token.clone()]);
+        }
+        if let Some(p) = &ctx.system_prompt {
+            args.extend(["--role".to_string(), p.clone()]);
         }
         args.extend(["--session".to_string(), ctx.session_id.to_string()]);
         if let Some(prev) = ctx.resume_from {
@@ -169,6 +180,9 @@ impl AgentAdapter for StaticAgent {
     }
     fn supports_tools(&self) -> bool {
         self.tools
+    }
+    fn supports_roles(&self) -> bool {
+        self.roles
     }
     fn cleanup(&self, session_id: SessionId) {
         self.cleanups.lock().unwrap().push(session_id);
@@ -1624,7 +1638,7 @@ pub fn tracker_fx() -> TrackerFx {
 // ---------------------------------------------------------------- Roles
 
 use crate::domain::{RoleKey, RolePrompt};
-use crate::ports::RolePromptRepo;
+use crate::ports::{RolePromptRepo, RoleSource};
 
 #[derive(Default)]
 pub struct InMemoryRolePromptRepo {
@@ -1653,5 +1667,15 @@ impl RolePromptRepo for InMemoryRolePromptRepo {
             .unwrap()
             .retain(|p| !(p.project_id == *project_id && p.role == role));
         Ok(())
+    }
+}
+
+/// Prompt de sistema predecible: `rol:<key>`.
+#[derive(Default)]
+pub struct FakeRoleSource;
+
+impl RoleSource for FakeRoleSource {
+    fn system_prompt(&self, _project_id: &ProjectId, role: RoleKey) -> CoreResult<String> {
+        Ok(format!("rol:{}", role.as_str()))
     }
 }

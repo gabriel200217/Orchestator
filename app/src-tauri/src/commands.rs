@@ -167,6 +167,7 @@ pub fn session_start(
                 prompt,
                 step_id,
                 repo_id,
+                role: None,
             },
             PtySize { cols, rows },
             sink,
