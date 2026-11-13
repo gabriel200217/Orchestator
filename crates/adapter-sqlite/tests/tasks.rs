@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, SubsecRound, Utc};
 use orchestator_core::domain::{
-    Milestone, NewMilestone, NewProject, NewTask, Progress, Project, ProjectId, Task, TaskDep,
-    TaskStatus,
+    Milestone, NewMilestone, NewProject, NewTask, Progress, Project, ProjectId, Session, Task,
+    TaskDep, TaskOrigin, TaskStatus,
 };
-use orchestator_core::ports::{MilestoneRepo, ProjectRepo, TaskRepo};
+use orchestator_core::ports::{MilestoneRepo, ProjectRepo, SessionRepo, TaskRepo};
 use orchestator_core::testing::seed_repo;
 use orchestator_sqlite::{
-    Db, SqliteMilestoneRepo, SqliteProjectRepo, SqliteRepoRepo, SqliteTaskRepo,
+    Db, SqliteMilestoneRepo, SqliteProjectRepo, SqliteRepoRepo, SqliteSessionRepo, SqliteTaskRepo,
+    migrate_to,
 };
 
 /// Como `SystemClock`: SQLite guarda epoch ms.
@@ -226,4 +227,86 @@ fn task_repo_id_roundtrips_on_insert_and_update() {
     t.repo_id = None;
     tasks.update(&t).unwrap();
     assert_eq!(tasks.get(&t.id).unwrap().unwrap().repo_id, None);
+}
+
+#[test]
+fn origin_and_creating_session_roundtrip() {
+    let db: Arc<Db> = Db::open_in_memory().unwrap();
+    let p = Project::create(
+        NewProject {
+            name: "P".into(),
+            path: std::env::temp_dir(),
+            default_agent: "shell".into(),
+            tags: vec![],
+        },
+        Utc::now(),
+    )
+    .unwrap();
+    SqliteProjectRepo::new(db.clone()).insert(&p).unwrap();
+    let session = Session::start(p.id, "claude-code".into(), now());
+    SqliteSessionRepo::new(db.clone()).insert(&session).unwrap();
+    let tasks = SqliteTaskRepo::new(db);
+    let new = |title: &str, position| {
+        Task::create(
+            NewTask {
+                project_id: p.id,
+                milestone_id: None,
+                title: title.into(),
+                body: String::new(),
+                repo_id: None,
+            },
+            position,
+            now(),
+        )
+        .unwrap()
+    };
+    let mut by_agent = new("de agente", 0);
+    by_agent.origin = TaskOrigin::Agent;
+    by_agent.created_by_session = Some(session.id);
+    tasks.insert(&by_agent).unwrap();
+    let manual = new("manual", 1);
+    tasks.insert(&manual).unwrap();
+    assert_eq!(tasks.get(&by_agent.id).unwrap().unwrap(), by_agent);
+    assert_eq!(
+        tasks.get(&manual.id).unwrap().unwrap().origin,
+        TaskOrigin::Manual
+    );
+    by_agent.title = "editada".into();
+    tasks.update(&by_agent).unwrap();
+    assert_eq!(tasks.get(&by_agent.id).unwrap().unwrap(), by_agent);
+}
+
+#[test]
+fn migration_011_keeps_old_tasks_as_manual_and_adds_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("o.db");
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        migrate_to(&mut conn, 10).unwrap();
+        conn.execute(
+            "INSERT INTO projects (id, name, default_agent, tags, created_at, archived)              VALUES ('11111111-1111-4111-8111-111111111111', 'BE', 'shell', '[]', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO tasks (id, project_id, title, position, created_at)              VALUES ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', 'vieja', 0, 0)",
+            [],
+        )
+        .unwrap();
+    }
+    let db = Db::open(&path).unwrap();
+    let t = SqliteTaskRepo::new(db)
+        .get(&"33333333-3333-4333-8333-333333333333".parse().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!((t.origin, t.created_by_session), (TaskOrigin::Manual, None));
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let tables: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('task_comments', 'docs')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 2);
 }

@@ -5,7 +5,7 @@ use std::str::FromStr;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{MilestoneId, ProjectId, RepoId, TaskId};
+use crate::domain::{MilestoneId, ProjectId, RepoId, SessionId, TaskId};
 use crate::{CoreError, CoreResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -95,6 +95,37 @@ impl FromStr for Assignee {
     }
 }
 
+/// De dónde salió una tarea. El plan 10 añadirá `Meeting`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskOrigin {
+    #[default]
+    Manual,
+    Agent,
+}
+
+impl TaskOrigin {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TaskOrigin::Manual => "manual",
+            TaskOrigin::Agent => "agent",
+        }
+    }
+}
+
+impl FromStr for TaskOrigin {
+    type Err = CoreError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "manual" => Ok(TaskOrigin::Manual),
+            "agent" => Ok(TaskOrigin::Agent),
+            _ => Err(CoreError::Validation(format!(
+                "origen de tarea inválido: {s}"
+            ))),
+        }
+    }
+}
+
 /// Recorta el título; vacío es un error de validación.
 pub fn clean_title(raw: &str) -> CoreResult<String> {
     let title = raw.trim();
@@ -168,6 +199,12 @@ pub struct Task {
     /// None = todo el proyecto.
     #[serde(default)]
     pub repo_id: Option<RepoId>,
+    /// `Agent` si la creó un agente por MCP.
+    #[serde(default)]
+    pub origin: TaskOrigin,
+    /// Sesión del agente que la creó.
+    #[serde(default)]
+    pub created_by_session: Option<SessionId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -210,6 +247,8 @@ impl Task {
             created_at: now,
             done_at: None,
             repo_id: input.repo_id,
+            origin: TaskOrigin::Manual,
+            created_by_session: None,
         })
     }
 
@@ -352,6 +391,27 @@ mod tests {
             task_id,
             blocked_by,
         }
+    }
+
+    #[test]
+    fn origin_strings_roundtrip_and_default_is_manual() {
+        for o in [TaskOrigin::Manual, TaskOrigin::Agent] {
+            assert_eq!(o.as_str().parse::<TaskOrigin>().unwrap(), o);
+            assert_eq!(
+                serde_json::to_value(o).unwrap(),
+                serde_json::Value::String(o.as_str().into())
+            );
+        }
+        assert!("meeting".parse::<TaskOrigin>().is_err());
+        let t = task(TaskStatus::Backlog);
+        assert_eq!((t.origin, t.created_by_session), (TaskOrigin::Manual, None));
+        // Un JSON de antes del 8c-1 (sin los campos nuevos) se sigue leyendo.
+        let mut json = serde_json::to_value(&t).unwrap();
+        let obj = json.as_object_mut().unwrap();
+        obj.remove("origin");
+        obj.remove("createdBySession");
+        let back: Task = serde_json::from_value(json).unwrap();
+        assert_eq!(back.origin, TaskOrigin::Manual);
     }
 
     #[test]

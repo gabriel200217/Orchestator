@@ -18,8 +18,8 @@ fn project(name: &str) -> Project {
 }
 
 #[test]
-fn migration_010_is_the_latest() {
-    assert_eq!(latest_version(), 10);
+fn migration_011_is_the_latest() {
+    assert_eq!(latest_version(), 11);
 }
 
 #[test]
