@@ -85,6 +85,11 @@ table.summary tfoot th, table.summary tfoot td { font-weight: 600; border-bottom
 .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .main-top { flex: none; height: 40%; overflow-y: auto; min-height: 0; }
 .main-top.full { flex: 1; height: auto; }
+.main-top[hidden] { display: none; }
+.panel-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.panel-toggle { padding: 2px 8px; }
+.tab-expand { margin-left: auto; flex: none; border: none; background: none; padding: 2px 10px; }
+.tab-expand:hover { color: var(--accent); }
 .splitter { flex: none; height: 6px; cursor: row-resize; background: var(--panel); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); touch-action: none; }
 .splitter:hover, .splitter:focus-visible { background: #22314d; outline: none; }
 .tools-section { margin-top: 16px; }

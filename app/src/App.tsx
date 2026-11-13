@@ -4,6 +4,7 @@ import { api, onDocsChanged, onStepsChanged, onTasksChanged, onUsage } from "./a
 import { Dashboard } from "./components/dashboard/Dashboard";
 import { Splitter } from "./components/Splitter";
 import { clampSplit, defaultSplit } from "./layout";
+import { loadPref, savePref } from "./prefs";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { ProjectView } from "./components/ProjectView";
 import { TerminalTabs, type ReopenMode } from "./components/TerminalTabs";
@@ -13,6 +14,9 @@ import type { TerminalTab } from "./components/TerminalPane";
 import type { ProjectDto, Session } from "./types";
 
 const SPLIT_KEY = "layout.split";
+/** Panel del proyecto abierto o plegado en una barra (terminal a toda altura). */
+const PANEL_KEY = "layout.panel";
+type PanelMode = "open" | "collapsed";
 
 function loadSplit(): number | null {
   try {
@@ -76,6 +80,11 @@ function Shell() {
     setSplit(null);
     saveSplit(null);
   };
+  const [panel, setPanel] = useState<PanelMode>(() => loadPref(PANEL_KEY, ["open", "collapsed"] as const, "open"));
+  const changePanel = (mode: PanelMode) => {
+    setPanel(mode);
+    savePref(PANEL_KEY, mode);
+  };
 
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.listProjects() });
   const agents = useQuery({ queryKey: ["agents"], queryFn: api.listAgents });
@@ -84,6 +93,8 @@ function Shell() {
   const selected = list.find((p) => p.id === selectedId) ?? null;
   const activeKey = activeFor(tabs, activeByProject, selected?.id ?? null);
   const live = liveCounts(tabs);
+  // El Dashboard no tiene terminales: plegar solo afecta a la vista de proyecto.
+  const collapsed = selected !== null && panel === "collapsed";
 
   const refreshMetrics = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["time"] });
@@ -191,8 +202,24 @@ function Shell() {
     <div className="layout">
       <ProjectSidebar projects={list} agents={agentList} selectedId={selectedId} onSelect={setSelectedId} liveCounts={live} />
       <main className="main" ref={mainRef}>
+        {collapsed && selected && (
+          <div className="panel-bar">
+            <button
+              className="panel-toggle"
+              aria-label="Mostrar el panel del proyecto"
+              aria-expanded={false}
+              title="Mostrar el panel del proyecto"
+              onClick={() => changePanel("open")}
+            >
+              ☰
+            </button>
+            <strong>{selected.name}</strong>
+          </div>
+        )}
+        {/* Plegado se oculta sin desmontarse: conserva editores abiertos, subpestaña y scroll. */}
         <div
           className={`main-top${selected ? "" : " full"}`}
+          hidden={collapsed}
           style={selected && mainHeight > 0 ? { height: topHeight } : undefined}
         >
           {projects.error && <p className="error">{String(projects.error)}</p>}
@@ -202,13 +229,14 @@ function Shell() {
             <Dashboard onSelect={setSelectedId} />
           )}
         </div>
-        {selected && (
+        {selected && !collapsed && (
           <Splitter value={topHeight} max={mainHeight} onChange={changeSplit} onCommit={() => saveSplit(splitRef.current)} onReset={resetSplit} />
         )}
         <TerminalTabs
           tabs={tabs}
           projectId={selected?.id ?? null}
           activeKey={activeKey}
+          onExpand={selected && !collapsed ? () => changePanel("collapsed") : undefined}
           onSelect={selectTab}
           onClose={closeTab}
           onReopen={reopenTab}
