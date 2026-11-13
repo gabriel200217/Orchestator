@@ -16,9 +16,11 @@ interface Props {
   onReopen: (key: string, mode: ReopenMode) => void;
   onStarted: (key: string, session: Session) => void;
   onExit: (key: string, code: number | null) => void;
+  /** Pliega el panel del proyecto para que la terminal ocupe toda la altura; sin él, no hay botón. */
+  onExpand?: () => void;
 }
 
-export function TerminalTabs({ tabs, projectId, activeKey, onSelect, onClose, onReopen, onStarted, onExit }: Props) {
+export function TerminalTabs({ tabs, projectId, activeKey, onSelect, onClose, onReopen, onStarted, onExit, onExpand }: Props) {
   const visible = visibleTabs(tabs, projectId);
   const active = visible.find((t) => t.key === activeKey);
   return (
@@ -37,6 +39,11 @@ export function TerminalTabs({ tabs, projectId, activeKey, onSelect, onClose, on
               <button className="close" title="Cerrar" onClick={(e) => { e.stopPropagation(); onClose(t.key); }}>✕</button>
             </div>
           ))}
+          {onExpand && (
+            <button className="tab-expand" title="Expandir terminal" aria-label="Expandir terminal" onClick={onExpand}>
+              ⤢
+            </button>
+          )}
         </div>
       )}
       {active?.sessionId && <UsageLine sessionId={active.sessionId} />}
