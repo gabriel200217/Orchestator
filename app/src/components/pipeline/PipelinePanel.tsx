@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
-import { INSTALL_COMMAND } from "../../pipeline";
 import { stepTabTitle } from "../../repos";
 import type { OpenExtra } from "../../terminals";
 import type { ProjectDto, StepView } from "../../types";
-import { SkillsBanner } from "./SkillsBanner";
 import { StepRow } from "./StepRow";
 import { useStepRun } from "./useStepRun";
 
@@ -15,13 +13,8 @@ interface Props {
 
 export function PipelinePanel({ project, onOpenAgent }: Props) {
   const q = useQuery({ queryKey: ["steps", project.id], queryFn: () => api.stepsPipeline(project.id) });
+  const roles = useQuery({ queryKey: ["roles", project.id], queryFn: () => api.projectRoles(project.id) });
   const { run, error } = useStepRun(project.id);
-
-  const install = () =>
-    onOpenAgent(project, "shell", {
-      title: `${project.name} · Instalar skills`,
-      initialInput: `${INSTALL_COMMAND}\r`,
-    });
 
   const launch = (step: StepView) =>
     run(async () => {
@@ -41,8 +34,8 @@ export function PipelinePanel({ project, onOpenAgent }: Props) {
 
   return (
     <div className="pipeline-panel">
-      <SkillsBanner projectId={project.id} onInstall={install} />
       {error && <p className="error">{error}</p>}
+      {roles.error && <p className="error">{String(roles.error)}</p>}
       {steps.length === 0 ? (
         <div className="row">
           <span className="muted">Este proyecto aún no tiene pipeline.</span>
@@ -53,7 +46,16 @@ export function PipelinePanel({ project, onOpenAgent }: Props) {
       ) : (
         <ol className="step-list">
           {steps.map((s) => (
-            <StepRow key={s.id} step={s} steps={steps} repos={project.repos} run={run} onLaunch={launch} />
+            <StepRow
+              key={s.id}
+              projectId={project.id}
+              step={s}
+              steps={steps}
+              repos={project.repos}
+              roles={roles.data ?? []}
+              run={run}
+              onLaunch={launch}
+            />
           ))}
         </ol>
       )}

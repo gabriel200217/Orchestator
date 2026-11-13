@@ -13,7 +13,7 @@ use crate::ClaudeTranscriptSource;
 pub struct ClaudeCodeAgent {
     program: String,
     projects_root: PathBuf,
-    /// Carpeta de la configuración del MCP de cada sesión. Sin ella, no hay herramientas.
+    /// Carpeta de los archivos de cada sesión (MCP y rol). Sin ella, no hay herramientas ni roles.
     runtime_dir: Option<PathBuf>,
 }
 
@@ -37,7 +37,7 @@ impl ClaudeCodeAgent {
         dirs::home_dir().map(|home| home.join(".claude").join("projects"))
     }
 
-    /// Carpeta donde escribir `<sesión>.json` con el MCP de Orchestator.
+    /// Carpeta donde escribir `<sesión>.json` (MCP) y `<sesión>.md` (rol).
     pub fn with_runtime_dir(mut self, dir: PathBuf) -> Self {
         self.runtime_dir = Some(dir);
         self
@@ -47,6 +47,12 @@ impl ClaudeCodeAgent {
         self.runtime_dir
             .as_ref()
             .map(|d| d.join(format!("{session_id}.json")))
+    }
+
+    fn role_path(&self, session_id: SessionId) -> Option<PathBuf> {
+        self.runtime_dir
+            .as_ref()
+            .map(|d| d.join(format!("{session_id}.md")))
     }
 
     /// Borra las configuraciones de una ejecución anterior (las sesiones no
@@ -61,7 +67,7 @@ impl ClaudeCodeAgent {
         entries
             .filter_map(Result::ok)
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .filter(|p| p.extension().is_some_and(|x| x == "json" || x == "md"))
             .filter(|p| std::fs::remove_file(p).is_ok())
             .count()
     }
@@ -92,6 +98,21 @@ impl ClaudeCodeAgent {
             std::fs::write(&path, serde_json::to_vec_pretty(&config)?)
         };
         write().map_err(|e| CoreError::Agent(format!("no se pudo preparar el MCP: {e}")))?;
+        Ok(Some(path))
+    }
+
+    /// Escribe las instrucciones del rol de la sesión; None sin `runtime_dir`.
+    fn write_role(&self, session_id: SessionId, text: &str) -> CoreResult<Option<PathBuf>> {
+        let Some(path) = self.role_path(session_id) else {
+            return Ok(None);
+        };
+        let write = || -> std::io::Result<()> {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&path, text)
+        };
+        write().map_err(|e| CoreError::Agent(format!("no se pudo preparar el rol: {e}")))?;
         Ok(Some(path))
     }
 }
@@ -138,6 +159,14 @@ impl AgentAdapter for ClaudeCodeAgent {
                 format!("mcp__{}__*", grant.name),
             ]);
         }
+        if let Some(text) = &ctx.system_prompt
+            && let Some(path) = self.write_role(ctx.session_id, text)?
+        {
+            args.extend([
+                "--append-system-prompt-file".to_string(),
+                path.to_string_lossy().into_owned(),
+            ]);
+        }
         args.extend(["--session-id".to_string(), ctx.session_id.to_string()]);
         if let Some(prompt) = &ctx.initial_prompt {
             args.push(prompt.clone());
@@ -171,8 +200,15 @@ impl AgentAdapter for ClaudeCodeAgent {
         self.runtime_dir.is_some()
     }
 
+    fn supports_roles(&self) -> bool {
+        self.runtime_dir.is_some()
+    }
+
     fn cleanup(&self, session_id: SessionId) {
-        if let Some(path) = self.config_path(session_id) {
+        for path in [self.config_path(session_id), self.role_path(session_id)]
+            .into_iter()
+            .flatten()
+        {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -213,6 +249,7 @@ mod tests {
             cwd: cwd.to_path_buf(),
             extra_dirs: vec![],
             tools: None,
+            system_prompt: None,
         }
     }
 
@@ -230,6 +267,7 @@ mod tests {
         );
         assert!(a.has_telemetry());
         assert!(!a.supports_tools());
+        assert!(!a.supports_roles());
     }
 
     fn grant() -> ToolGrant {
@@ -276,12 +314,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let a = agent(dir.path());
         assert!(!a.supports_tools());
+        assert!(!a.supports_roles());
         let mut ctx = ctx_for(dir.path());
         ctx.tools = Some(grant());
+        ctx.system_prompt = Some("rol".into());
         let spec = a
             .command(&project_at(dir.path().to_path_buf()), &ctx)
             .unwrap();
         assert!(!spec.args.contains(&"--mcp-config".to_string()));
+        assert!(
+            !spec
+                .args
+                .contains(&"--append-system-prompt-file".to_string())
+        );
     }
 
     #[test]
@@ -299,17 +344,83 @@ mod tests {
     }
 
     #[test]
-    fn sweep_removes_only_json_files() {
+    fn sweep_removes_only_session_files() {
         let dir = tempfile::tempdir().unwrap();
-        let runtime = dir.path().join("mcp");
+        let runtime = dir.path().join("runtime");
         std::fs::create_dir_all(&runtime).unwrap();
         std::fs::write(runtime.join("a.json"), "{}").unwrap();
+        std::fs::write(runtime.join("a.md"), "rol").unwrap();
         std::fs::write(runtime.join("b.json"), "{}").unwrap();
         std::fs::write(runtime.join("nota.txt"), "x").unwrap();
         let a = agent(dir.path()).with_runtime_dir(runtime.clone());
-        assert_eq!(a.sweep_runtime_dir(), 2);
+        assert_eq!(a.sweep_runtime_dir(), 3);
         assert!(runtime.join("nota.txt").exists());
         assert_eq!(agent(dir.path()).sweep_runtime_dir(), 0);
+    }
+
+    #[test]
+    fn a_role_is_written_to_a_file_that_goes_before_session_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("runtime");
+        let a = agent(dir.path()).with_runtime_dir(runtime.clone());
+        assert!(a.supports_roles());
+        let mut ctx = ctx_for(dir.path());
+        ctx.system_prompt = Some("Reglas\n\n# Rol: Spec".into());
+        ctx.initial_prompt = Some("Escribe la spec.".into());
+        let spec = a
+            .command(&project_at(dir.path().to_path_buf()), &ctx)
+            .unwrap();
+        let file = runtime.join(format!("{}.md", ctx.session_id));
+        let at = spec
+            .args
+            .iter()
+            .position(|x| x == "--append-system-prompt-file")
+            .unwrap();
+        assert_eq!(spec.args[at + 1], file.to_string_lossy());
+        let sid = spec.args.iter().position(|x| x == "--session-id").unwrap();
+        assert!(at < sid);
+        assert_eq!(spec.args.last().unwrap(), "Escribe la spec.");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "Reglas\n\n# Rol: Spec"
+        );
+        a.cleanup(ctx.session_id);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn role_and_tools_keep_their_order_and_are_both_cleaned_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("runtime");
+        let a = agent(dir.path()).with_runtime_dir(runtime.clone());
+        let mut ctx = ctx_for(dir.path());
+        ctx.tools = Some(grant());
+        ctx.system_prompt = Some("rol".into());
+        let spec = a
+            .command(&project_at(dir.path().to_path_buf()), &ctx)
+            .unwrap();
+        let pos = |flag: &str| spec.args.iter().position(|x| x == flag).unwrap();
+        assert!(pos("--mcp-config") < pos("--append-system-prompt-file"));
+        assert!(pos("--append-system-prompt-file") < pos("--session-id"));
+        a.cleanup(ctx.session_id);
+        assert!(!runtime.join(format!("{}.json", ctx.session_id)).exists());
+        assert!(!runtime.join(format!("{}.md", ctx.session_id)).exists());
+    }
+
+    #[test]
+    fn an_unwritable_runtime_dir_fails_the_role() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("es-un-archivo");
+        std::fs::write(&blocker, "").unwrap();
+        let a = agent(dir.path()).with_runtime_dir(blocker.join("runtime"));
+        let mut ctx = ctx_for(dir.path());
+        ctx.system_prompt = Some("rol".into());
+        match a.command(&project_at(dir.path().to_path_buf()), &ctx) {
+            Err(CoreError::Agent(m)) => {
+                assert!(m.starts_with("no se pudo preparar el rol"), "{m}")
+            }
+            other => panic!("se esperaba un error de agente: {other:?}"),
+        }
     }
 
     #[test]

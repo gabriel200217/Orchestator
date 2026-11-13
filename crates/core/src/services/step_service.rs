@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Utc};
 
 use crate::domain::{
-    LaunchPlan, ProjectId, ProjectPipeline, RepoId, Session, SessionId, Step, StepId, StepView,
-    blocked_by, instantiate_pipeline,
+    LaunchPlan, ProjectId, ProjectPipeline, RepoId, RoleKey, Session, SessionId, Step, StepId,
+    StepView, blocked_by, instantiate_pipeline,
 };
 use crate::events::{DomainEvent, EventBus};
 use crate::ports::{Clock, ProjectRepo, RepoRepo, StepRepo};
@@ -67,11 +67,7 @@ impl StepService {
         })
     }
 
-    pub fn create_default(
-        &self,
-        project_id: &ProjectId,
-        setup_done: bool,
-    ) -> CoreResult<ProjectPipeline> {
+    pub fn create_default(&self, project_id: &ProjectId) -> CoreResult<ProjectPipeline> {
         let project = self
             .deps
             .projects
@@ -88,7 +84,7 @@ impl StepService {
                 "el proyecto ya tiene pipeline".into(),
             ));
         }
-        let (steps, deps) = instantiate_pipeline(*project_id, setup_done, self.deps.clock.now());
+        let (steps, deps) = instantiate_pipeline(*project_id, self.deps.clock.now());
         self.deps.steps.insert_pipeline(&steps, &deps)?;
         self.changed(*project_id);
         self.pipeline(project_id)
@@ -112,6 +108,11 @@ impl StepService {
             prompt: step.prompt,
             repo_id: step.repo_id,
         })
+    }
+
+    /// Rol del paso; `session_start` lo usa para lanzar con sus instrucciones.
+    pub fn role_of(&self, id: &StepId) -> CoreResult<Option<RoleKey>> {
+        Ok(self.step(id)?.role)
     }
 
     fn mutate(
@@ -222,7 +223,7 @@ impl StepService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{NewProject, Project, StepStatus};
+    use crate::domain::{NewProject, Project, RoleKey, StepStatus, role_def};
     use crate::testing::{
         EventLog, FakeClock, InMemoryProjectRepo, InMemoryRepoRepo, InMemoryStepRepo, seed_repo,
     };
@@ -306,17 +307,17 @@ mod tests {
     fn create_default_once_per_project() {
         let f = fx();
         assert!(f.steps().is_empty());
-        let p = f.svc.create_default(&f.pid, false).unwrap();
-        assert_eq!(p.steps.len(), 9);
+        let p = f.svc.create_default(&f.pid).unwrap();
+        assert_eq!(p.steps.len(), 8);
         assert!(p.steps[0].blocked_by.is_empty());
         assert_eq!(p.steps[1].blocked_by, vec![p.steps[0].step.id]);
         assert_eq!(f.changes(), 1);
         assert_eq!(
-            f.err(f.svc.create_default(&f.pid, false)),
+            f.err(f.svc.create_default(&f.pid)),
             validation("el proyecto ya tiene pipeline")
         );
         assert!(matches!(
-            f.svc.create_default(&ProjectId::new(), false),
+            f.svc.create_default(&ProjectId::new()),
             Err(CoreError::NotFound(_))
         ));
     }
@@ -328,36 +329,45 @@ mod tests {
         p.archived = true;
         f.projects.update(&p).unwrap();
         assert_eq!(
-            f.err(f.svc.create_default(&f.pid, false)),
+            f.err(f.svc.create_default(&f.pid)),
             validation("el proyecto 'Demo' está archivado")
         );
     }
 
     #[test]
-    fn setup_done_unblocks_the_second_step() {
+    fn the_first_step_launches_with_its_role() {
         let f = fx();
-        let p = f.svc.create_default(&f.pid, true).unwrap();
-        assert_eq!(p.steps[0].step.status, StepStatus::Done);
-        assert!(p.steps[1].blocked_by.is_empty());
-        let plan = f.svc.prepare_launch(&p.steps[1].step.id).unwrap();
+        let p = f.svc.create_default(&f.pid).unwrap();
+        let first = p.steps[0].step.id;
+        assert!(p.steps[0].blocked_by.is_empty());
+        let plan = f.svc.prepare_launch(&first).unwrap();
         assert_eq!(
             (plan.agent_id.as_str(), plan.prompt.as_str(), plan.step_id),
-            ("claude-code", "/grill-with-docs", p.steps[1].step.id)
+            (
+                "claude-code",
+                role_def(RoleKey::Interview).initial_prompt,
+                first
+            )
         );
         assert_eq!(
-            f.status(1),
+            f.status(0),
             StepStatus::Pending,
             "preparar no cambia el estado"
         );
+        assert_eq!(f.svc.role_of(&first).unwrap(), Some(RoleKey::Interview));
+        assert!(matches!(
+            f.svc.role_of(&StepId::new()),
+            Err(CoreError::NotFound(_))
+        ));
     }
 
     #[test]
     fn launching_a_blocked_step_names_its_blockers() {
         let f = fx();
-        let p = f.svc.create_default(&f.pid, false).unwrap();
+        let p = f.svc.create_default(&f.pid).unwrap();
         assert_eq!(
             f.err(f.svc.prepare_launch(&p.steps[1].step.id)),
-            validation("bloqueado por: Configurar repo")
+            validation("bloqueado por: Inicio")
         );
         assert!(matches!(
             f.svc.prepare_launch(&StepId::new()),
@@ -368,9 +378,7 @@ mod tests {
     #[test]
     fn sessions_move_the_step_to_in_progress_and_then_review() {
         let f = fx();
-        let id = f.svc.create_default(&f.pid, false).unwrap().steps[0]
-            .step
-            .id;
+        let id = f.svc.create_default(&f.pid).unwrap().steps[0].step.id;
         let before = f.changes();
         let s = f.session(id);
         f.bus.publish(&DomainEvent::SessionStarted(s.clone()));
@@ -392,9 +400,7 @@ mod tests {
     #[test]
     fn an_end_that_arrives_before_the_start_still_ends_in_review() {
         let f = fx();
-        let id = f.svc.create_default(&f.pid, false).unwrap().steps[0]
-            .step
-            .id;
+        let id = f.svc.create_default(&f.pid).unwrap().steps[0].step.id;
         let s = f.session(id);
         f.bus.publish(&DomainEvent::SessionEnded(s.clone()));
         assert_eq!(f.status(0), StepStatus::Pending);
@@ -405,7 +411,7 @@ mod tests {
     #[test]
     fn sessions_without_a_known_step_are_ignored() {
         let f = fx();
-        f.svc.create_default(&f.pid, false).unwrap();
+        f.svc.create_default(&f.pid).unwrap();
         let plain = Session::start(f.pid, "shell".into(), f.now);
         f.bus.publish(&DomainEvent::SessionStarted(plain.clone()));
         f.bus.publish(&DomainEvent::SessionEnded(plain));
@@ -422,17 +428,17 @@ mod tests {
     #[test]
     fn skip_unblocks_and_unskip_restores() {
         let f = fx();
-        let p = f.svc.create_default(&f.pid, true).unwrap();
-        let grill = p.steps[1].step.id;
+        let p = f.svc.create_default(&f.pid).unwrap();
+        let grill = p.steps[0].step.id;
         f.svc.skip(&grill).unwrap();
-        assert!(f.steps()[2].blocked_by.is_empty());
+        assert!(f.steps()[1].blocked_by.is_empty());
         assert_eq!(
             f.err(f.svc.prepare_launch(&grill)),
             validation("el paso está saltado")
         );
         f.svc.unskip(&grill).unwrap();
-        assert_eq!(f.status(1), StepStatus::Pending);
-        assert_eq!(f.steps()[2].blocked_by, vec![grill]);
+        assert_eq!(f.status(0), StepStatus::Pending);
+        assert_eq!(f.steps()[1].blocked_by, vec![grill]);
         assert_eq!(
             f.err(f.svc.mark_done(&grill)),
             validation("solo se puede marcar como hecho un paso por revisar")
@@ -442,9 +448,7 @@ mod tests {
     #[test]
     fn set_prompt_saves_and_publishes() {
         let f = fx();
-        let id = f.svc.create_default(&f.pid, false).unwrap().steps[3]
-            .step
-            .id;
+        let id = f.svc.create_default(&f.pid).unwrap().steps[3].step.id;
         let before = f.changes();
         let s = f.svc.set_prompt(&id, " /to-spec login ").unwrap();
         assert_eq!(s.prompt, "/to-spec login");
@@ -456,9 +460,7 @@ mod tests {
     #[test]
     fn recover_moves_running_steps_to_review_and_publishes() {
         let f = fx();
-        let id = f.svc.create_default(&f.pid, false).unwrap().steps[0]
-            .step
-            .id;
+        let id = f.svc.create_default(&f.pid).unwrap().steps[0].step.id;
         f.bus.publish(&DomainEvent::SessionStarted(f.session(id)));
         let before = f.changes();
         f.svc.recover().unwrap();
@@ -475,7 +477,7 @@ mod tests {
             "front",
             std::env::temp_dir().join("s-front"),
         );
-        let p = f.svc.create_default(&f.pid, true).unwrap();
+        let p = f.svc.create_default(&f.pid).unwrap();
         let first = p
             .steps
             .iter()

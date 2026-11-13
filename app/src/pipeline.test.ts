@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { StepStatus, StepView } from "./types";
-import { blockedTitle, INSTALL_COMMAND, STEP_LABEL, stepActions } from "./pipeline";
+import type { RoleKey, RoleView, StepStatus, StepView } from "./types";
+import { blockedTitle, roleChip, STEP_LABEL, stepActions } from "./pipeline";
 
 function step(id: string, title: string, status: StepStatus, blockedBy: string[] = []): StepView {
   return {
@@ -8,15 +8,20 @@ function step(id: string, title: string, status: StepStatus, blockedBy: string[]
     projectId: "p",
     key: id,
     title,
-    prompt: `/${id}`,
+    prompt: `Empieza ${id}.`,
     agentId: "claude-code",
     status,
     position: 0,
     lastSessionId: null,
     updatedAt: "2026-11-10T00:00:00Z",
     repoId: null,
+    role: null,
     blockedBy,
   };
+}
+
+function role(key: RoleKey, title: string, customized: boolean): RoleView {
+  return { key, title, source: "skills/engineering/x", initialPrompt: "Empieza.", body: "# Rol", customized };
 }
 
 describe("STEP_LABEL", () => {
@@ -51,6 +56,17 @@ describe("blockedTitle", () => {
   });
 });
 
-it("el comando de instalación es el del plugin oficial", () => {
-  expect(INSTALL_COMMAND).toBe("claude plugin install mattpocock-skills@claude-plugins-official");
+describe("roleChip", () => {
+  const roles = [role("spec", "Spec", false), role("review", "Revisión", true)];
+  it("da el título del rol y si el proyecto lo editó", () => {
+    expect(roleChip({ ...step("s", "Spec", "pending"), role: "spec" }, roles)).toEqual({ title: "Spec", customized: false });
+    expect(roleChip({ ...step("r", "Test y revisión", "pending"), role: "review" }, roles)).toEqual({
+      title: "Revisión",
+      customized: true,
+    });
+  });
+  it("sin rol no hay chip; sin la lista de roles, la clave", () => {
+    expect(roleChip(step("x", "X", "pending"), roles)).toBeNull();
+    expect(roleChip({ ...step("t", "Tickets", "pending"), role: "tickets" }, [])).toEqual({ title: "tickets", customized: false });
+  });
 });

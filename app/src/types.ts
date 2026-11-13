@@ -63,6 +63,8 @@ export interface Session {
   repoId: string | null;
   /** Se lanzó viendo todos los repos del proyecto. */
   allRepos: boolean;
+  /** Rol con el que se lanzó (pasos del pipeline). */
+  role: RoleKey | null;
 }
 export interface TimeTotals {
   totalSecs: number;
@@ -266,6 +268,8 @@ export interface Step {
   updatedAt: string;
   /** null = todo el proyecto. */
   repoId: string | null;
+  /** null = paso sin rol. */
+  role: RoleKey | null;
 }
 export interface StepView extends Step {
   /** Dependencias todavía no hechas ni saltadas. */
@@ -281,10 +285,6 @@ export interface LaunchPlan {
   prompt: string;
   /** null = todo el proyecto. */
   repoId: string | null;
-}
-export interface SkillsStatus {
-  plugin: boolean;
-  setup: boolean;
 }
 export interface StepsEvent {
   projectId: string;
@@ -314,4 +314,15 @@ export interface Doc extends DocSummary {
 }
 export interface DocsEvent {
   projectId: string;
+}
+export type RoleKey = "interview" | "research" | "spec" | "tickets" | "implement" | "review" | "pr" | "triage";
+export interface RoleView {
+  key: RoleKey;
+  title: string;
+  /** Skills de mattpocock/skills de las que se adaptó. */
+  source: string;
+  initialPrompt: string;
+  /** Las del proyecto si las editó; si no, las del catálogo. */
+  body: string;
+  customized: boolean;
 }

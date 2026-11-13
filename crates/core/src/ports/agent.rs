@@ -20,6 +20,8 @@ pub struct LaunchCtx {
     pub extra_dirs: Vec<PathBuf>,
     /// Servidor de herramientas de Orchestator (solo si el agente lo admite).
     pub tools: Option<ToolGrant>,
+    /// Prompt de sistema del rol (solo si el agente admite roles).
+    pub system_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +71,10 @@ pub trait AgentAdapter: Send + Sync {
     }
     /// Si sabe conectarse al servidor de herramientas de Orchestator (`ctx.tools`).
     fn supports_tools(&self) -> bool {
+        false
+    }
+    /// Si sabe recibir el prompt de sistema de un rol (`ctx.system_prompt`).
+    fn supports_roles(&self) -> bool {
         false
     }
     /// Limpieza al cerrar la sesión (p. ej., borrar su configuración del MCP).

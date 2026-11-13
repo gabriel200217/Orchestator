@@ -5,12 +5,12 @@ use std::sync::{Arc, Mutex, Weak};
 use chrono::{DateTime, Duration, Utc};
 
 use crate::domain::{
-    ActivitySegment, Project, ProjectId, Repo, RepoId, Session, SessionId, StepId,
+    ActivitySegment, Project, ProjectId, Repo, RepoId, RoleKey, Session, SessionId, StepId,
 };
 use crate::events::{DomainEvent, EventBus};
 use crate::ports::{
     AgentAdapter, AgentCaller, Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize,
-    PtySpawner, RepoRepo, SessionRepo, TelemetryCtx, ToolGrant, ToolServer,
+    PtySpawner, RepoRepo, RoleSource, SessionRepo, TelemetryCtx, ToolGrant, ToolServer,
 };
 use crate::registry::AgentRegistry;
 use crate::services::{ActivityTracker, TelemetryService, session_repo};
@@ -28,6 +28,8 @@ pub struct SessionDeps {
     pub events: Arc<EventBus>,
     /// Servidor de herramientas de Orchestator; None = sesiones sin herramientas.
     pub tool_server: Option<Arc<dyn ToolServer>>,
+    /// Instrucciones de los roles (prompt de sistema de los pasos).
+    pub roles: Arc<dyn RoleSource>,
 }
 
 /// Opciones de lanzamiento de una sesión.
@@ -42,6 +44,8 @@ pub struct LaunchOptions {
     /// Repo donde se abre. `None` = el primero; con `step_id`, todo el proyecto.
     /// Se ignora al continuar (se usa el repo de la sesión original).
     pub repo_id: Option<RepoId>,
+    /// Rol con el que se lanza. Se ignora al continuar (se usa el de la sesión original).
+    pub role: Option<RoleKey>,
 }
 
 struct LiveSession {
@@ -176,15 +180,16 @@ impl SessionService {
         }
     }
 
-    /// Revoca el token de la sesión y deja que el agente limpie lo suyo.
-    fn release_tools(&self, agent: &dyn AgentAdapter, id: &SessionId) {
-        if !agent.supports_tools() {
-            return;
-        }
-        if let Some(server) = &self.deps.tool_server {
+    /// Revoca el token de la sesión y deja que el agente borre sus archivos (MCP y rol).
+    fn release_runtime(&self, agent: &dyn AgentAdapter, id: &SessionId) {
+        if agent.supports_tools()
+            && let Some(server) = &self.deps.tool_server
+        {
             server.revoke(id);
         }
-        agent.cleanup(*id);
+        if agent.supports_tools() || agent.supports_roles() {
+            agent.cleanup(*id);
+        }
     }
 
     pub fn start_with(
@@ -236,6 +241,21 @@ impl SessionService {
                 repo.path.display()
             )));
         }
+        // Al continuar se usa el rol de la sesión original: Claude Code vuelve a generar
+        // el prompt de sistema cuando compacta la conversación.
+        let role = match resume_from {
+            Some(id) => self.deps.sessions.find(&id)?.and_then(|s| s.role),
+            None => opts.role,
+        };
+        if role.is_some() && !agent.supports_roles() {
+            return Err(CoreError::Validation(format!(
+                "el agente '{}' no admite roles",
+                agent.id()
+            )));
+        }
+        let system_prompt = role
+            .map(|r| self.deps.roles.system_prompt(&project.id, r))
+            .transpose()?;
         let extra_dirs: Vec<PathBuf> = if all_repos {
             self.deps
                 .repos
@@ -259,6 +279,7 @@ impl SessionService {
         session.step_id = opts.step_id;
         session.repo_id = Some(repo.id);
         session.all_repos = all_repos;
+        session.role = role;
         let tools = self.grant_tools(
             agent.as_ref(),
             AgentCaller {
@@ -282,11 +303,12 @@ impl SessionService {
                 cwd: repo.path.clone(),
                 extra_dirs,
                 tools,
+                system_prompt,
             },
         ) {
             Ok(spec) => spec,
             Err(e) => {
-                self.release_tools(agent.as_ref(), &session.id);
+                self.release_runtime(agent.as_ref(), &session.id);
                 return Err(e);
             }
         };
@@ -297,7 +319,7 @@ impl SessionService {
         let tracker = Arc::new(Mutex::new(ActivityTracker::new(self.deps.idle)));
         tracker.lock().unwrap().record(now);
         if let Err(e) = self.deps.sessions.insert(&session) {
-            self.release_tools(agent.as_ref(), &session.id);
+            self.release_runtime(agent.as_ref(), &session.id);
             return Err(e);
         }
 
@@ -337,7 +359,7 @@ impl SessionService {
             }
             Err(err) => {
                 drop(live);
-                self.release_tools(agent.as_ref(), &session.id);
+                self.release_runtime(agent.as_ref(), &session.id);
                 let mut failed = session;
                 failed.ended_at = Some(now);
                 let _persist = self.persist.lock().unwrap();
@@ -453,7 +475,7 @@ impl SessionService {
         let id = entry.session.id;
         // Primero se corta el acceso del agente a las herramientas.
         if let Some(agent) = self.deps.agents.get(&entry.session.agent_id) {
-            self.release_tools(agent.as_ref(), &id);
+            self.release_runtime(agent.as_ref(), &id);
         }
         let result = self.finalize(entry, exit_code);
         if let Err(e) = self.deps.telemetry.finish(&id) {
@@ -527,7 +549,7 @@ fn not_live(id: &SessionId) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{NewProject, Project};
+    use crate::domain::{NewProject, Project, RoleKey};
     use crate::testing::*;
     use chrono::{TimeZone, Utc};
     use std::sync::mpsc;
@@ -590,7 +612,16 @@ mod tests {
         let cleanups: Arc<Mutex<Vec<SessionId>>> = Arc::default();
         agents
             .register(Arc::new(
-                StaticAgent::new("mcp", "mcp-agent").with_tools(cleanups.clone()),
+                StaticAgent::new("mcp", "mcp-agent")
+                    .with_tools(cleanups.clone())
+                    .with_roles(),
+            ))
+            .unwrap();
+        agents
+            .register(Arc::new(
+                StaticAgent::new("rol", "rol-agent")
+                    .resumable()
+                    .with_roles(),
             ))
             .unwrap();
         let tools = Arc::new(FakeToolServer::default());
@@ -617,6 +648,7 @@ mod tests {
             telemetry: telemetry.clone(),
             events,
             tool_server: Some(tools.clone()),
+            roles: Arc::new(FakeRoleSource),
         });
         Fx {
             svc,
@@ -642,6 +674,88 @@ mod tests {
         f.svc
             .start(&f.project.id, None, None, SIZE, f.sink.clone())
             .unwrap()
+    }
+
+    fn launch_as(f: &Fx, agent: &str, opts: LaunchOptions) -> CoreResult<Session> {
+        f.svc
+            .start_with(&f.project.id, Some(agent), opts, SIZE, f.sink.clone())
+    }
+
+    fn with_role(role: RoleKey) -> LaunchOptions {
+        LaunchOptions {
+            role: Some(role),
+            ..Default::default()
+        }
+    }
+
+    /// Valor de `--role` en el último lanzamiento.
+    fn role_arg(f: &Fx) -> Option<String> {
+        let args = f.pty.last().spec.args;
+        args.iter()
+            .position(|a| a == "--role")
+            .map(|i| args[i + 1].clone())
+    }
+
+    #[test]
+    fn a_role_reaches_the_agent_and_the_session() {
+        let f = fx();
+        let s = launch_as(&f, "rol", with_role(RoleKey::Spec)).unwrap();
+        assert_eq!(s.role, Some(RoleKey::Spec));
+        assert_eq!(
+            f.repo.find(&s.id).unwrap().unwrap().role,
+            Some(RoleKey::Spec)
+        );
+        assert_eq!(role_arg(&f), Some("rol:spec".to_string()));
+        launch_as(&f, "rol", LaunchOptions::default()).unwrap();
+        assert_eq!(role_arg(&f), None);
+    }
+
+    #[test]
+    fn continuing_reuses_the_original_role_without_initial_prompt() {
+        let f = fx();
+        let s = launch_as(
+            &f,
+            "rol",
+            LaunchOptions {
+                role: Some(RoleKey::Interview),
+                prompt: Some("hola".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        f.svc.close(&s.id).unwrap();
+        let again = launch_as(
+            &f,
+            "rol",
+            LaunchOptions {
+                resume_from: Some(s.id),
+                role: Some(RoleKey::Pr),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(again.role, Some(RoleKey::Interview));
+        assert_eq!(role_arg(&f), Some("rol:interview".to_string()));
+        assert!(!f.pty.last().spec.args.contains(&"--prompt".to_string()));
+    }
+
+    #[test]
+    fn an_agent_without_roles_rejects_a_role() {
+        let f = fx();
+        assert_eq!(
+            launch_as(&f, "plain", with_role(RoleKey::Spec)).unwrap_err(),
+            CoreError::Validation("el agente 'plain' no admite roles".into())
+        );
+    }
+
+    #[test]
+    fn role_and_tools_go_together_and_are_cleaned_up() {
+        let f = fx();
+        let s = launch_as(&f, "mcp", with_role(RoleKey::Review)).unwrap();
+        assert!(f.pty.last().spec.args.contains(&"--mcp".to_string()));
+        assert_eq!(role_arg(&f), Some("rol:review".to_string()));
+        f.svc.close(&s.id).unwrap();
+        assert_eq!(*f.cleanups.lock().unwrap(), vec![s.id]);
     }
 
     fn start_mcp(f: &Fx, opts: LaunchOptions) -> CoreResult<Session> {
@@ -976,6 +1090,7 @@ mod tests {
             telemetry: base.telemetry.clone(),
             events: Arc::new(EventBus::new()),
             tool_server: None,
+            roles: Arc::new(FakeRoleSource),
         });
         let s = svc
             .start(&base.project.id, None, None, SIZE, base.sink.clone())

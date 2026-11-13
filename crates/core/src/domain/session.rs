@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{ProjectId, RepoId, SessionId, StepId};
+use crate::domain::{ProjectId, RepoId, RoleKey, SessionId, StepId};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +26,9 @@ pub struct Session {
     /// Se lanzó viendo todos los repos del proyecto (--add-dir).
     #[serde(default)]
     pub all_repos: bool,
+    /// Rol con el que se lanzó (pasos del pipeline).
+    #[serde(default)]
+    pub role: Option<RoleKey>,
 }
 
 impl Session {
@@ -43,6 +46,7 @@ impl Session {
             step_id: None,
             repo_id: None,
             all_repos: false,
+            role: None,
         }
     }
 }

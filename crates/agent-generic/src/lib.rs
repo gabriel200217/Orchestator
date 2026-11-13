@@ -74,6 +74,7 @@ mod tests {
             cwd: cwd.to_path_buf(),
             extra_dirs: vec![],
             tools: None,
+            system_prompt: None,
         }
     }
 

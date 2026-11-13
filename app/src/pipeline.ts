@@ -1,4 +1,4 @@
-import type { StepStatus, StepView } from "./types";
+import type { RoleView, Step, StepStatus, StepView } from "./types";
 
 export const STEP_LABEL: Record<StepStatus, string> = {
   pending: "Pendiente",
@@ -29,4 +29,9 @@ export function blockedTitle(step: StepView, steps: StepView[]): string | null {
   return `Bloqueado por: ${titles.join(", ")}`;
 }
 
-export const INSTALL_COMMAND = "claude plugin install mattpocock-skills@claude-plugins-official";
+/** Chip del rol de un paso: título y si el proyecto editó sus instrucciones; null sin rol. */
+export function roleChip(step: Step, roles: RoleView[]): { title: string; customized: boolean } | null {
+  if (step.role === null) return null;
+  const role = roles.find((r) => r.key === step.role);
+  return role ? { title: role.title, customized: role.customized } : { title: step.role, customized: false };
+}

@@ -52,16 +52,25 @@ Estado al 2026-11-13:
   Falta la verificación a mano (pruebas 49–56 de la sección 1).
   Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8c1-mcp-tracker-design.md`.
   Plan (13 tasks): `docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
+- Plan 8c-2 (roles propios): **hecho en la rama `plan8c2-roles`, pendiente de merge** (8 tasks, un
+  commit cada una, sin push; spec y plan en `master`). Cada paso del pipeline lanza Claude Code con
+  uno de 8 roles en español adaptados de mattpocock/skills (MIT), inyectado con
+  `--append-system-prompt-file` desde `<datos>/runtime/<sesión>.md`. Las instrucciones de cada rol
+  se editan por proyecto ("Editar rol"). El pipeline pasa a 8 pasos sin `setup` (migración 012) y
+  se retiran la detección y el aviso del plugin. Falta la verificación a mano (pruebas 57–66).
+  Spec: `docs/superpowers/specs/2026-11-13-orchestator-plan8c2-roles-design.md`.
+  Plan (8 tasks): `docs/superpowers/plans/2026-11-13-orchestator-plan8c2-roles.md`.
 
 ## 0. Retomar aquí
 
 1. Planes 1–8c-1 en `origin/master` (el 8c-1, `05869ec`; la rama `plan8c1-mcp` ya no existe).
+   El 8c-2 está en la rama `plan8c2-roles` (sale de `master`, que tiene su spec y su plan).
    Merge y push solo cuando el usuario lo pida.
-2. Pendiente, en paralelo: **verificar a mano el 8b** con las pruebas 37–48 de la sección 1 y
-   arreglar lo que falle (en `master`).
-3. Siguiente: **verificar a mano el 8c-1** con las pruebas 49–56 de la sección 1 y arreglar lo
-   que falle (en `master`). Después, el plan 8c-2 (roles propios), que empieza con
-   `superpowers:brainstorming`.
+2. Pendiente, en paralelo: **verificar a mano el 8b** (pruebas 37–48) y el **8c-1** (49–56) de la
+   sección 1 y arreglar lo que falle.
+3. Siguiente: **verificar a mano el 8c-2** con las pruebas 57–66 de la sección 1 (desde la rama
+   `plan8c2-roles`) y arreglar lo que falle en la rama. Merge cuando el usuario lo pida. Después,
+   el plan 9 (kanban), que empieza con `superpowers:brainstorming`.
    Cuidado: `docs/superpowers/specs/2026-11-09-orchestator-plan5-git-activity-design.md` tiene
    cambios sin commit del usuario; no tocarlo ni añadirlo a ningún commit.
 
@@ -72,6 +81,21 @@ Estado al 2026-11-13:
      acepta `2025-03-26`, `2025-06-18` y `2025-11-25`; con otra, responde la última.
    - Si el servidor no arranca, la app lo registra con `eprintln!` ("servidor MCP no disponible")
      y las sesiones se abren sin herramientas.
+
+   Notas para verificar el 8c-2:
+   - La migración 012 no tiene vuelta atrás: copia `orchestator.db` antes de abrir la app de la rama.
+   - La prueba 57 confirma que `--append-system-prompt-file` funciona en modo interactivo (en
+     `claude --help` 2.1.323 solo aparece en el párrafo de `--bare`). Si no funcionara, la
+     alternativa es pasar el texto con `--append-system-prompt` en `ClaudeCodeAgent::command`.
+
+   Desvíos del plan 8c-2 respecto al documento del plan:
+   - Task 4: el helper de tests nuevo de `session_service.rs` se llama `launch_as` (ya había un
+     `launch(f, opts)`).
+   - Task 4: `AppState.roles` se añade en la task 6, con los comandos que lo leen: en la 4 nadie lo
+     usaba y `clippy -D warnings` fallaba por `dead_code`. En la 4, el `RoleService` va solo a
+     `SessionDeps.roles`.
+   - Task 6: el borrado de `skills.rs` ya queda en el índice con `git rm`; el `git add` del plan no
+     lleva esa ruta.
 
    Desvíos del plan 8c-1 respecto al documento del plan:
    - Task 8: en `serve` (`crates/adapter-mcp/src/server.rs`), el closure `header` recibe
@@ -96,7 +120,7 @@ Estado al 2026-11-13:
      no es un repositorio git.". La tabla por repo usa `tools`/`git-add`/`git-del`.
 4. Orden replanteado el 2026-11-10 (el 8c se partió en dos el 2026-11-12): plan 6 (hecho) → 7
    (hecho) → 8a (hecho) → 8b (hecho: varios repos por proyecto) → 8c-1 (tracker MCP: hecho,
-   falta verificarlo a mano) → 8c-2 (roles propios) → 9 (kanban) → 10 (mod de reuniones tipo Granola) → más agentes →
+   falta verificarlo a mano) → 8c-2 (roles propios: hecho en rama) → 9 (kanban) → 10 (mod de reuniones tipo Granola) → más agentes →
    Software factory (secciones 2–4).
 5. Descartado el 2026-11-10: el antiguo 8b "importar los tickets de `.scratch/`". Los agentes
    escribirán las tareas directamente en Orchestator a través de su servidor MCP, sin pasar por archivos.
@@ -118,6 +142,8 @@ Estado al 2026-11-13:
   abrirla ("creada por una versión más nueva"). Haz copia de `orchestator.db` antes de probar.
 - La base de datos de desarrollo pasará a la migración 011 al abrir la app desde `master`
   (plan 8c-1); haz copia de `orchestator.db` antes de probar.
+- La base de datos de desarrollo pasará a la migración 012 al abrir la app desde la rama
+  `plan8c2-roles`; haz copia de `orchestator.db` antes de probar.
 
 ## 1. Pruebas manuales pendientes de los planes 1–2
 
@@ -168,10 +194,10 @@ Pruebas del plan 7 (verificadas el 2026-11-10):
 27. La consola no muestra errores.
 
 Pruebas del plan 8a (verificadas el 2026-11-10, subpestaña Pipeline, sin el plugin instalado).
-Las 28 y 29 (aviso e instalación del plugin, paso `setup`) quedarán obsoletas con el plan 8c-2:
-28. Sin el plugin sale el aviso; "Instalar" abre una Shell que ejecuta
+La 28 está obsoleta desde el plan 8c-2 (ya no hay plugin) y la 29 cambió con él:
+28. (Obsoleta desde el 8c-2.) Sin el plugin sale el aviso; "Instalar" abre una Shell que ejecuta
     `claude plugin install mattpocock-skills@claude-plugins-official`.
-29. "Crear pipeline" crea 9 pasos; solo el primero se puede lanzar y los demás muestran 🔒 con
+29. "Crear pipeline" crea 8 pasos; solo el primero se puede lanzar y los demás muestran 🔒 con
     el paso que los bloquea en el `title`.
 30. "Lanzar" abre la pestaña "Proyecto · Paso" con Claude Code y el prompt enviado; el paso pasa
     a "En curso".
@@ -203,8 +229,20 @@ Pruebas del plan 8c-1 (pendientes). Antes, copia `orchestator.db` (la migración
 52. "Marca X como hecha" se rechaza con "Solo una persona puede marcar una tarea como hecha…"; "déjala en review" funciona.
 53. Comentar desde el agente y desde la UI: los dos salen en orden con su icono y el contador 💬 de la fila.
 54. "Escribe la spec como documento": aparece en Documentos; "actualízala" cambia el texto; Borrar pide confirmación.
-55. Cerrar la sesión borra su archivo de `<datos>/mcp/`. Una sesión de otro proyecto no ve las tareas del primero.
+55. Cerrar la sesión borra su archivo de `<datos>/runtime/` (hasta el 8c-2, `<datos>/mcp/`). Una sesión de otro proyecto no ve las tareas del primero.
 56. Una Shell no tiene archivo ni token; la consola no muestra errores ni violaciones de CSP.
+
+Pruebas del plan 8c-2 (pendientes). Antes, copia `orchestator.db` (la migración 012 no tiene vuelta atrás):
+57. Lanzar "Inicio": `claude` arranca con el rol (confirma que `--append-system-prompt-file` funciona en modo interactivo), entrevista de pregunta en pregunta y al terminar crea "Resumen de la entrevista".
+58. "Crear pipeline" crea 8 pasos sin "Configurar repo" y no aparece el aviso del plugin.
+59. Un proyecto con pipeline del 8a pierde el paso `setup`, "Inicio" queda desbloqueado y todos los pasos muestran su chip de rol.
+60. Spec lee los documentos del proyecto y guarda la spec en Documentos.
+61. Tickets crea tareas `ready` + agente con dependencias.
+62. Implementar toma una tarea, hace commit con la línea `Tarea: <id>` y la deja en `review` con un comentario.
+63. Revisión comenta la tarea (y al relanzarla pasa a la siguiente sin "Revisión OK"); Triage mueve las tareas de `backlog`.
+64. "Editar rol": guardar pone "· editado" en el chip y el siguiente lanzamiento usa el texto nuevo; "Restaurar original" lo devuelve.
+65. "Continuar conversación" de una sesión con rol sigue con el rol (se le puede preguntar).
+66. `<datos>/runtime/` se vacía al cerrar las sesiones, `<datos>/mcp/` desaparece y la consola no muestra errores ni violaciones de CSP.
 
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
@@ -292,8 +330,24 @@ los prompts de los roles se escriban sobre herramientas que ya existen):
 - Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8c1-mcp-tracker-design.md`.
   Plan: `docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
 
-**8c-2: roles propios.** Replanteado el 2026-11-10: Orchestator deja de depender del plugin
-`mattpocock-skills`. Sus prompts usan las herramientas del 8c-1.
+**8c-2 (hecho en la rama `plan8c2-roles`, falta verificarlo a mano): roles propios.** Replanteado
+el 2026-11-10: Orchestator deja de depender del plugin `mattpocock-skills`. Sus prompts usan las
+herramientas del 8c-1. Decidido en el brainstorming del 2026-11-13:
+- Entran los 8 roles que usa el pipeline (Entrevista, Investigación, Spec, Tickets, Implementar,
+  Revisión, PR y Triage); Retro y Reunión → issues quedan para cuando algo los lance.
+- Solo se lanzan desde el pipeline; "Nueva terminal" sigue sin rol. El kanban (plan 9) añadirá
+  lanzarlos desde las tarjetas.
+- Las instrucciones de cada rol se editan por proyecto ("Editar rol", con "Restaurar original").
+  Textos en español; todas las herramientas MCP para todos los roles.
+- Implementar y Revisión trabajan una tarea por sesión. El glosario y los ADRs se quedan en el
+  repo; el resumen de la entrevista, las notas de investigación y la spec van a Documentos.
+- Inyección con `--append-system-prompt-file` (se descartaron un plugin propio con `--plugin-dir`
+  y `--agents`). Al continuar una conversación se reutiliza el rol de la sesión original
+  (`sessions.role`), porque Claude Code regenera el prompt de sistema al compactar.
+- Spec: `docs/superpowers/specs/2026-11-13-orchestator-plan8c2-roles-design.md`.
+  Plan: `docs/superpowers/plans/2026-11-13-orchestator-plan8c2-roles.md`.
+
+Planteamiento original (2026-11-10):
 - **Rol** = propósito + prompt de sistema + prompt inicial + herramientas MCP que puede usar. Los
   agentes tienen propósitos distintos según su rol. El catálogo va incluido en `core` (p. ej.
   `domain/roles.rs`, con los textos en `crates/core/roles/*.md` vía `include_str!`). Cada prompt
@@ -301,9 +355,7 @@ los prompts de los roles se escriban sobre herramientas que ya existen):
   su origen. El prompt se puede editar por proyecto, como "Editar prompt" del 8a.
 - Al lanzar, `ClaudeCodeAgent` inyecta el rol con `--append-system-prompt` (o
   `--append-system-prompt-file`) y el prompt inicial, sin escribir nada en el repo. `LaunchCtx`
-  gana el prompt de sistema; la configuración MCP ya la trae el 8c-1. Ojo: Claude Code guarda el
-  prompt de sistema en la primera petición de la conversación (ver `--system-prompt-snapshot`
-  al continuar).
+  gana el prompt de sistema; la configuración MCP ya la trae el 8c-1.
 - Catálogo inicial:
 
   | Rol | Origen (skill) | Qué hace en Orchestator |
@@ -378,4 +430,5 @@ crea las demás tareas. Es un módulo hexagonal: puertos en `core` y adaptadores
 Abre Claude Code en `E:\Orchestator` y pide, por ejemplo:
 "Lee docs/next-steps.md y continúa por la sección 0".
 Para probar el 8c-1: copia `orchestator.db`, abre la app desde `master` y sigue las pruebas 49–56.
+Para probar el 8c-2: `git switch plan8c2-roles`, copia `orchestator.db` y sigue las pruebas 57–66.
 Los specs y planes anteriores están en `docs/superpowers/specs/` y `docs/superpowers/plans/`.
