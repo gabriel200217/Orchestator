@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use orchestator_core::CoreError;
-use orchestator_core::domain::{ActivitySegment, NewProject, Project, ProjectId, Session};
+use orchestator_core::domain::{ActivitySegment, NewProject, Project, ProjectId, RoleKey, Session};
 use orchestator_core::ports::{ProjectRepo, SessionRepo};
 use orchestator_core::testing::seed_repo;
 use orchestator_sqlite::{Db, SqliteProjectRepo, SqliteRepoRepo, SqliteSessionRepo};
@@ -179,4 +179,19 @@ fn repo_fields_roundtrip() {
     assert_eq!(got.repo_id, Some(r.id));
     assert!(got.all_repos);
     assert_eq!(got, s);
+}
+
+#[test]
+fn role_roundtrips() {
+    let (repo, p) = setup();
+    let mut s = session(&p, 0, 0, 0);
+    s.role = Some(RoleKey::Review);
+    repo.insert(&s).unwrap();
+    assert_eq!(
+        repo.find(&s.id).unwrap().unwrap().role,
+        Some(RoleKey::Review)
+    );
+    let plain = session(&p, 5, 0, 0);
+    repo.insert(&plain).unwrap();
+    assert_eq!(repo.find(&plain.id).unwrap().unwrap().role, None);
 }

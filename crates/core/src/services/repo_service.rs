@@ -516,7 +516,7 @@ mod tests {
         done.status = TaskStatus::Done;
         TaskRepo::insert(f.tasks.as_ref(), &open).unwrap();
         TaskRepo::insert(f.tasks.as_ref(), &done).unwrap();
-        let (mut steps, deps): (Vec<Step>, _) = instantiate_pipeline(f.project.id, false, now);
+        let (mut steps, deps): (Vec<Step>, _) = instantiate_pipeline(f.project.id, now);
         steps[0].repo_id = Some(front.id);
         f.steps.insert_pipeline(&steps, &deps).unwrap();
 

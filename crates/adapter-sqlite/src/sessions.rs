@@ -9,7 +9,7 @@ use crate::activity::COUNTED;
 use crate::db::{Db, conv_err, storage};
 use crate::time::{from_ms, to_ms};
 
-pub(crate) const COLS: &str = "id, project_id, agent_id, started_at, ended_at, total_secs, active_secs, exit_code, resumed_from, step_id, repo_id, all_repos";
+pub(crate) const COLS: &str = "id, project_id, agent_id, started_at, ended_at, total_secs, active_secs, exit_code, resumed_from, step_id, repo_id, all_repos, role";
 
 pub struct SqliteSessionRepo {
     db: Arc<Db>,
@@ -28,6 +28,7 @@ pub(crate) fn row_to_session(r: &Row<'_>) -> rusqlite::Result<Session> {
     let resumed: Option<String> = r.get(8)?;
     let step: Option<String> = r.get(9)?;
     let repo: Option<String> = r.get(10)?;
+    let role: Option<String> = r.get(12)?;
     Ok(Session {
         id: id.parse().map_err(|e| conv_err(0, e))?,
         project_id: project_id.parse().map_err(|e| conv_err(1, e))?,
@@ -47,6 +48,9 @@ pub(crate) fn row_to_session(r: &Row<'_>) -> rusqlite::Result<Session> {
             .map(|s| s.parse().map_err(|e| conv_err(10, e)))
             .transpose()?,
         all_repos: r.get(11)?,
+        role: role
+            .map(|s| s.parse().map_err(|e| conv_err(12, e)))
+            .transpose()?,
     })
 }
 
@@ -56,7 +60,7 @@ impl SessionRepo for SqliteSessionRepo {
             .conn()
             .execute(
                 &format!(
-                    "INSERT INTO sessions ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"
+                    "INSERT INTO sessions ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"
                 ),
                 params![
                     s.id.to_string(),
@@ -70,7 +74,8 @@ impl SessionRepo for SqliteSessionRepo {
                     s.resumed_from.map(|id| id.to_string()),
                     s.step_id.map(|id| id.to_string()),
                     s.repo_id.map(|id| id.to_string()),
-                    s.all_repos
+                    s.all_repos,
+                    s.role.map(|r| r.as_str())
                 ],
             )
             .map_err(storage)?;

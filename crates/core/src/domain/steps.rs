@@ -1,11 +1,11 @@
-//! Pasos del pipeline: un agente que arranca con una skill (prompt inicial) y que
+//! Pasos del pipeline: un agente que arranca con un rol y un prompt inicial, y que
 //! solo se puede lanzar cuando sus dependencias están hechas o saltadas.
 use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{ProjectId, RepoId, SessionId, StepId};
+use crate::domain::{ProjectId, RepoId, RoleKey, SessionId, StepId, role_def};
 use crate::{CoreError, CoreResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -70,6 +70,9 @@ pub struct Step {
     /// None = todo el proyecto.
     #[serde(default)]
     pub repo_id: Option<RepoId>,
+    /// Rol con el que se lanza; None = solo el prompt inicial.
+    #[serde(default)]
+    pub role: Option<RoleKey>,
 }
 
 /// `step_id` no se puede lanzar hasta que `depends_on` esté hecho o saltado.
@@ -83,74 +86,67 @@ pub struct StepDep {
 pub struct StepTemplate {
     pub key: &'static str,
     pub title: &'static str,
-    pub prompt: &'static str,
+    pub role: RoleKey,
     pub depends_on: &'static [&'static str],
 }
 
 /// Agente de todos los pasos de la plantilla.
 pub const PIPELINE_AGENT: &str = "claude-code";
 
-pub const DEFAULT_PIPELINE: [StepTemplate; 9] = [
-    StepTemplate {
-        key: "setup",
-        title: "Configurar repo",
-        prompt: "/setup-matt-pocock-skills",
-        depends_on: &[],
-    },
+pub const DEFAULT_PIPELINE: [StepTemplate; 8] = [
     StepTemplate {
         key: "grill",
         title: "Inicio",
-        prompt: "/grill-with-docs",
-        depends_on: &["setup"],
+        role: RoleKey::Interview,
+        depends_on: &[],
     },
     StepTemplate {
         key: "research",
         title: "Elegir herramientas",
-        prompt: "/research",
+        role: RoleKey::Research,
         depends_on: &["grill"],
     },
     StepTemplate {
         key: "spec",
         title: "Spec",
-        prompt: "/to-spec",
+        role: RoleKey::Spec,
         depends_on: &["research"],
     },
     StepTemplate {
         key: "tickets",
         title: "Tickets",
-        prompt: "/to-tickets",
+        role: RoleKey::Tickets,
         depends_on: &["spec"],
     },
     StepTemplate {
         key: "implement",
         title: "Implementación",
-        prompt: "/implement",
+        role: RoleKey::Implement,
         depends_on: &["tickets"],
     },
     StepTemplate {
         key: "code_review",
         title: "Test y revisión",
-        prompt: "/code-review",
+        role: RoleKey::Review,
         depends_on: &["implement"],
     },
     StepTemplate {
         key: "pr",
         title: "Despliegue",
-        prompt: "/pr",
+        role: RoleKey::Pr,
         depends_on: &["code_review"],
     },
     StepTemplate {
         key: "verify",
         title: "Verificación",
-        prompt: "/triage",
+        role: RoleKey::Triage,
         depends_on: &["pr"],
     },
 ];
 
-/// Copia la plantilla para un proyecto. Con `setup_done`, el paso `setup` nace hecho.
+/// Copia la plantilla para un proyecto: cada paso con su rol y el prompt inicial de ese rol.
 pub fn instantiate_pipeline(
     project_id: ProjectId,
-    setup_done: bool,
     now: DateTime<Utc>,
 ) -> (Vec<Step>, Vec<StepDep>) {
     let steps: Vec<Step> = DEFAULT_PIPELINE
@@ -161,17 +157,14 @@ pub fn instantiate_pipeline(
             project_id,
             key: t.key.into(),
             title: t.title.into(),
-            prompt: t.prompt.into(),
+            prompt: role_def(t.role).initial_prompt.into(),
             agent_id: PIPELINE_AGENT.into(),
-            status: if setup_done && t.key == "setup" {
-                StepStatus::Done
-            } else {
-                StepStatus::Pending
-            },
+            status: StepStatus::Pending,
             position: i as i64,
             last_session_id: None,
             updated_at: now,
             repo_id: None,
+            role: Some(t.role),
         })
         .collect();
     let id_of = |key: &str| {
@@ -321,8 +314,8 @@ mod tests {
         DateTime::from_timestamp(1_800_000_000, 0).unwrap()
     }
 
-    fn pipeline(setup_done: bool) -> (Vec<Step>, Vec<StepDep>) {
-        instantiate_pipeline(ProjectId::new(), setup_done, now())
+    fn pipeline() -> (Vec<Step>, Vec<StepDep>) {
+        instantiate_pipeline(ProjectId::new(), now())
     }
 
     fn by_key<'a>(steps: &'a mut [Step], key: &str) -> &'a mut Step {
@@ -330,21 +323,21 @@ mod tests {
     }
 
     #[test]
-    fn template_is_a_linear_chain_of_nine_claude_steps() {
-        let (steps, deps) = pipeline(false);
-        let keys: Vec<&str> = steps.iter().map(|s| s.key.as_str()).collect();
+    fn template_is_a_linear_chain_of_eight_claude_steps_with_roles() {
+        let (steps, deps) = pipeline();
+        let got: Vec<(&str, Option<RoleKey>)> =
+            steps.iter().map(|s| (s.key.as_str(), s.role)).collect();
         assert_eq!(
-            keys,
+            got,
             [
-                "setup",
-                "grill",
-                "research",
-                "spec",
-                "tickets",
-                "implement",
-                "code_review",
-                "pr",
-                "verify"
+                ("grill", Some(RoleKey::Interview)),
+                ("research", Some(RoleKey::Research)),
+                ("spec", Some(RoleKey::Spec)),
+                ("tickets", Some(RoleKey::Tickets)),
+                ("implement", Some(RoleKey::Implement)),
+                ("code_review", Some(RoleKey::Review)),
+                ("pr", Some(RoleKey::Pr)),
+                ("verify", Some(RoleKey::Triage)),
             ]
         );
         assert!(
@@ -358,38 +351,32 @@ mod tests {
                 .iter()
                 .all(|s| s.agent_id == "claude-code" && s.status == StepStatus::Pending)
         );
-        assert_eq!(steps[0].prompt, "/setup-matt-pocock-skills");
-        assert_eq!(steps[8].prompt, "/triage");
-        assert_eq!(deps.len(), 8);
+        for s in &steps {
+            assert_eq!(s.prompt, role_def(s.role.unwrap()).initial_prompt);
+        }
+        assert_eq!(deps.len(), 7);
         for (i, d) in deps.iter().enumerate() {
             assert_eq!((d.step_id, d.depends_on), (steps[i + 1].id, steps[i].id));
         }
     }
 
     #[test]
-    fn setup_done_marks_only_the_setup_step() {
-        let (steps, _) = pipeline(true);
-        assert_eq!(steps[0].status, StepStatus::Done);
-        assert!(steps[1..].iter().all(|s| s.status == StepStatus::Pending));
-    }
-
-    #[test]
     fn done_and_skipped_dependencies_unblock() {
-        let (mut steps, deps) = pipeline(false);
-        let grill = steps[1].id;
-        assert_eq!(blocked_by(grill, &deps, &steps), vec![steps[0].id]);
+        let (mut steps, deps) = pipeline();
+        let second = steps[1].id;
+        assert_eq!(blocked_by(second, &deps, &steps), vec![steps[0].id]);
         steps[0].status = StepStatus::Done;
-        assert!(blocked_by(grill, &deps, &steps).is_empty());
+        assert!(blocked_by(second, &deps, &steps).is_empty());
         steps[0].status = StepStatus::Skipped;
-        assert!(blocked_by(grill, &deps, &steps).is_empty());
+        assert!(blocked_by(second, &deps, &steps).is_empty());
         steps[0].status = StepStatus::Review;
-        assert_eq!(blocked_by(grill, &deps, &steps).len(), 1);
+        assert_eq!(blocked_by(second, &deps, &steps).len(), 1);
         assert!(blocked_by(steps[0].id, &deps, &steps).is_empty());
     }
 
     #[test]
     fn launch_rules_and_messages() {
-        let (mut steps, _) = pipeline(false);
+        let (mut steps, _) = pipeline();
         let s = by_key(&mut steps, "spec");
         assert!(s.check_launch(&[]).is_ok());
         let blocked = s.check_launch(&["Inicio".into(), "Elegir herramientas".into()]);
@@ -414,7 +401,7 @@ mod tests {
 
     #[test]
     fn session_lifecycle_moves_to_review() {
-        let (mut steps, _) = pipeline(false);
+        let (mut steps, _) = pipeline();
         let s = by_key(&mut steps, "grill");
         let sid = SessionId::new();
         assert!(!s.ended(now()));
@@ -430,7 +417,7 @@ mod tests {
 
     #[test]
     fn manual_transitions() {
-        let (mut steps, _) = pipeline(false);
+        let (mut steps, _) = pipeline();
         let s = by_key(&mut steps, "research");
         assert!(s.mark_done(now()).is_err());
         assert!(s.unskip(now()).is_err());
@@ -450,7 +437,7 @@ mod tests {
 
     #[test]
     fn prompt_is_trimmed_not_empty_and_locked_while_running() {
-        let (mut steps, _) = pipeline(false);
+        let (mut steps, _) = pipeline();
         let s = by_key(&mut steps, "spec");
         s.set_prompt("  /to-spec login  ", now()).unwrap();
         assert_eq!(s.prompt, "/to-spec login");

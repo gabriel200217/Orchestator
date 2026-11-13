@@ -233,15 +233,7 @@ mod tests {
         assert!(tasks.tasks.is_empty() && tasks.milestones.is_empty());
         assert_eq!(dash.projects[0].progress.counted, 0);
         assert!(state.steps.pipeline(&p.id).unwrap().steps.is_empty());
-        assert_eq!(
-            state
-                .steps
-                .create_default(&p.id, false)
-                .unwrap()
-                .steps
-                .len(),
-            9
-        );
+        assert_eq!(state.steps.create_default(&p.id).unwrap().steps.len(), 8);
         state.git.drain();
         assert!(state.agents.get("claude-code").unwrap().supports_tools());
         assert!(state.docs.list(&p.id).unwrap().is_empty());

@@ -1256,12 +1256,12 @@ mod step_store_tests {
         let repo = InMemoryStepRepo::default();
         let now = Utc::now();
         let (a, b) = (ProjectId::new(), ProjectId::new());
-        let (sa, da) = instantiate_pipeline(a, false, now);
-        let (sb, db) = instantiate_pipeline(b, false, now);
+        let (sa, da) = instantiate_pipeline(a, now);
+        let (sb, db) = instantiate_pipeline(b, now);
         repo.insert_pipeline(&sa, &da).unwrap();
         repo.insert_pipeline(&sb, &db).unwrap();
         assert!(repo.insert_pipeline(&sa, &da).is_err());
-        assert_eq!(repo.list(&a).unwrap().len(), 9);
+        assert_eq!(repo.list(&a).unwrap().len(), 8);
         assert_eq!(repo.deps(&a).unwrap(), da);
 
         let mut s = repo.get(&sa[1].id).unwrap().unwrap();

@@ -29,6 +29,10 @@ const MIGRATIONS: &[Migration] = &[
     ),
     Migration::Sql(include_str!("../migrations/010_drop_project_path.sql")),
     Migration::Sql(include_str!("../migrations/011_tracker.sql")),
+    Migration::Rust(
+        include_str!("../migrations/012_roles.sql"),
+        crate::steps::backfill_012,
+    ),
 ];
 
 pub struct Db {

@@ -436,10 +436,10 @@ mod tests {
     #[test]
     fn context_names_the_step() {
         let f = tracker_fx();
-        let (steps, deps) = instantiate_pipeline(f.project.id, false, Utc::now());
+        let (steps, deps) = instantiate_pipeline(f.project.id, Utc::now());
         f.steps.insert_pipeline(&steps, &deps).unwrap();
         let caller = AgentCaller {
-            step_id: Some(steps[3].id),
+            step_id: Some(steps[2].id),
             repo_id: None,
             all_repos: true,
             ..f.caller.clone()

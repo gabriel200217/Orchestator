@@ -485,8 +485,7 @@ pub fn steps_create_default(
     state: State<'_, AppState>,
     project_id: ProjectId,
 ) -> Result<ProjectPipeline, String> {
-    let setup = project_skills(&state, &project_id)?.setup;
-    state.steps.create_default(&project_id, setup).map_err(err)
+    state.steps.create_default(&project_id).map_err(err)
 }
 
 #[tauri::command]
