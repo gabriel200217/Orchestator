@@ -76,7 +76,7 @@ pub struct RoleDef {
     pub body: &'static str,            // include_str!("../../roles/interview.md")
 }
 
-pub const ROLES: [RoleDef; 8];
+pub static ROLES: [RoleDef; 8];
 pub const COMMON_RULES: &str = include_str!("../../roles/common.md");
 pub fn role_def(key: RoleKey) -> &'static RoleDef;
 ```
@@ -88,7 +88,9 @@ pub fn role_def(key: RoleKey) -> &'static RoleDef;
   - Llama primero a `get_context`.
   - Las tareas, comentarios y documentos del proyecto se leen y escriben con las herramientas de
     Orchestator, no con archivos de tickets o specs en el repo.
-  - Cuando hagas un commit por una tarea, pon su id en el mensaje.
+  - Si la sesión ve todos los repos (`all_repos`), los cambios, los commits y las consultas de
+    git van en la carpeta del repo que toque (`repos[].path` de `get_context`).
+  - Cuando hagas un commit por una tarea, añade al mensaje la línea `Tarea: <id>`.
 - `<key>.md` (8 archivos): las instrucciones de cada rol. Cada uno empieza con la línea
   `Adaptado de mattpocock/skills (MIT): <rutas de origen>`.
 - `LICENSE-mattpocock-skills.md`: el aviso MIT original ("Copyright (c) 2026 Matt Pocock" y la
@@ -99,7 +101,7 @@ rol (las del proyecto si las editó; si no, las del catálogo).
 
 | Rol (`key`) | Paso | Origen | Qué hace | Prompt inicial |
 |---|---|---|---|---|
-| Entrevista (`interview`) | Inicio | `productivity/grilling` + `engineering/domain-modeling` (con `GLOSSARY-FORMAT.md` y `ADR-FORMAT.md`) | Pregunta de una en una, cada pregunta con su respuesta recomendada, hasta entender el objetivo. Actualiza el glosario (`CONTEXT.md`) y los ADRs en el repo. Al terminar guarda "Resumen de la entrevista" con `create_doc` (objetivo, decisiones, preguntas abiertas) | "Entrevístame sobre lo que quiero construir en este proyecto." |
+| Entrevista (`interview`) | Inicio | `productivity/grilling` + `engineering/domain-modeling` (con `GLOSSARY-FORMAT.md` y `ADR-FORMAT.md`) | Pregunta de una en una, cada pregunta con su respuesta recomendada, hasta entender el objetivo. Actualiza el glosario (`GLOSSARY.md`, el nombre actual en mattpocock/skills; si el repo ya usa `CONTEXT.md`, sigue con él) y los ADRs en el repo. Al terminar guarda "Resumen de la entrevista" con `create_doc` (objetivo, decisiones, preguntas abiertas) | "Entrevístame sobre lo que quiero construir en este proyecto." |
 | Investigación (`research`) | Elegir herramientas | `engineering/research` | Investiga contra fuentes primarias en un agente en segundo plano y guarda las notas, con la fuente de cada afirmación, con `create_doc` | "Investiga lo que haga falta para elegir las herramientas del proyecto. Si no está claro qué investigar, pregúntamelo." |
 | Spec (`spec`) | Spec | `engineering/to-spec` | No entrevista: sintetiza los documentos del proyecto (resumen de la entrevista, notas), el glosario, los ADRs y el repo. Propone los seams de test y los confirma con el usuario. Escribe la spec con la plantilla del original y la guarda con `create_doc` | "Escribe la spec del proyecto a partir de sus documentos y guárdala como documento." |
 | Tickets (`tickets`) | Tickets | `engineering/to-tickets` | Lee la spec, la parte en tareas verticales y las crea con `create_task` (`ready` + `agent`, con `depends_on`), sin duplicar las que ya existen | "Divide la spec del proyecto en tareas." |
@@ -107,6 +109,10 @@ rol (las del proyecto si las editó; si no, las del catálogo).
 | Revisión (`review`) | Test y revisión | `engineering/code-review` | Una tarea por sesión: la primera en `review` que aún no tenga un comentario "Revisión OK", en el orden que devuelve `list_tasks`. Busca sus commits por el id, revisa el diff contra la tarea y comenta los hallazgos. Si hay que cambiar algo, la devuelve a `ready`; si está bien, comenta "Revisión OK" y la deja en `review` para que una persona la marque Hecha. Si no hay ninguna, lo dice y termina | "Revisa la siguiente tarea pendiente de revisión." |
 | PR (`pr`) | Despliegue | `engineering/pr` | Abre el PR de la rama actual con `gh`, con el resumen de las tareas que incluye, y avisa de los pasos que tenga que hacer una persona | "Abre el PR con el trabajo hecho." |
 | Triage (`triage`) | Verificación | `engineering/triage` (con `AGENT-BRIEF.md` y `OUT-OF-SCOPE.md`) | Repasa todas las tareas en `backlog` y mueve cada una a `needs_info` (comentando las preguntas), `ready` (con un brief en el cuerpo y asignada) o `wontfix` (comentando por qué) | "Haz el triage de las tareas en backlog." |
+
+Implementar y Revisión solo toman tareas de un repo al que llegan: si la sesión ve todos los
+repos, cualquiera; si no, las del repo de la sesión o sin repo. El commit (Implementar) y el
+`git log --grep "Tarea: <id>"` (Revisión) se hacen en la carpeta del repo de la tarea.
 
 ## Datos (`crates/adapter-sqlite/migrations/012_roles.sql` + relleno en Rust)
 
@@ -151,12 +157,14 @@ sustituye a `migration_011_is_the_latest` en `tests/repos.rs`.
   herramientas) → `spec` → `tickets` → `implement` (Implementación) → `code_review` (Test y
   revisión) → `pr` (Despliegue) → `verify` (Verificación), en cadena y con los títulos de hoy.
 - `instantiate_pipeline(project_id, now)` y `StepService::create_default(project_id)` pierden `setup_done`.
-- `LaunchPlan` gana `role: Option<RoleKey>`, que devuelve `prepare_launch`.
+- `StepService::role_of(step_id) -> CoreResult<Option<RoleKey>>`. El rol no viaja por la UI: el
+  comando `session_start` lo saca del paso, así una "Nueva conversación" desde la pestaña de un
+  paso conserva su rol sin que `TerminalTab` lo guarde.
+- `domain/roles.rs` también define `RolePrompt { project_id, role, body, updated_at }` y `RoleView`.
 
 ### Puertos
 
 - `ports/roles.rs`:
-  - `struct RolePrompt { project_id, role: RoleKey, body: String, updated_at }`.
   - `trait RolePromptRepo { get(project_id, role) -> Option<RolePrompt>, set(&RolePrompt), delete(project_id, role) }`; `delete` no falla si no existe.
   - `trait RoleSource: Send + Sync { fn system_prompt(&self, project_id: &ProjectId, role: RoleKey) -> CoreResult<String>; }`.
 - `ports/agent.rs`:
@@ -228,15 +236,15 @@ La prueba manual 57 confirma que funciona en modo interactivo. Si no funcionara,
   - `AppState` gana `roles: Arc<RoleService>`.
 - Comandos nuevos: `project_roles(project_id) -> Vec<RoleView>`,
   `role_set(project_id, role, body) -> RoleView` y `role_reset(project_id, role) -> RoleView`.
-- `session_start` gana el argumento `role: Option<RoleKey>`.
+- `session_start` (sin argumentos nuevos) lanza con `role = StepService::role_of(step_id)` cuando
+  no continúa una conversación; al continuar, `SessionService` usa el rol de la sesión original.
 - `steps_create_default` ya no mira el setup. Se retiran `skills_status` y `project_skills`.
 
 ## UI (`app/src`)
 
 - `types.ts`: `RoleKey`, `RoleView`, `Step.role`, `Session.role` y `LaunchPlan.role`; se retira
-  `SkillsStatus`. `api.ts`: `projectRoles`, `setRole` y `resetRole`; `startSession` gana `role`;
-  se retira `skillsStatus`.
-- `OpenExtra` (`terminals.ts`) gana `role`, que `PipelinePanel` pasa desde el `LaunchPlan`.
+  `SkillsStatus`. `api.ts`: `projectRoles`, `setRole` y `resetRole`; se retira `skillsStatus`.
+  `startSession`, `OpenExtra` y `TerminalTab` no cambian.
 - Se retiran `SkillsBanner.tsx` e `INSTALL_COMMAND`.
 - `StepRow`:
   - El `<code>` con el `/comando` pasa a un chip con el título del rol ("· editado" si el proyecto
@@ -271,11 +279,11 @@ Automáticas:
   - `DEFAULT_PIPELINE`: 8 pasos en cadena, sin `setup`, cada uno con su rol y el `initial_prompt` de ese rol.
   - `RoleService`: lista con los textos del catálogo, `set_body` (recorte, validaciones,
     `customized`), `reset` y `system_prompt` (común + texto del proyecto o del catálogo).
-  - `StepService`: `prepare_launch` devuelve el rol; `create_default` crea 8 pasos.
-  - `SessionService` (con `StaticAgent::with_roles`, que añade `--role <texto>`): el rol llega a
-    `LaunchCtx` y a `session.role`; al continuar se usa el rol de la sesión original y no hay
-    prompt inicial; un agente sin roles da el error; rol y herramientas a la vez; si `command`
-    falla con rol, el token se revoca.
+  - `StepService`: `role_of` devuelve el rol del paso; `create_default` crea 8 pasos.
+  - `SessionService` (con `StaticAgent::with_roles`, que añade `--role <texto>`, y
+    `FakeRoleSource`): el rol llega a `LaunchCtx` y a `session.role`; al continuar se usa el rol
+    de la sesión original y no hay prompt inicial; un agente sin roles da el error; rol y
+    herramientas a la vez, con limpieza al cerrar.
 - **`adapter-sqlite`:** la migración 012 sobre una base con un pipeline del 8a (sin `setup`,
   sesión desenlazada, posiciones corridas, roles asignados, `/to-spec` sustituido y un prompt
   editado conservado), el repo de `role_prompts`, el rol en pasos y sesiones, y
