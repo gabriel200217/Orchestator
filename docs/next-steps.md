@@ -43,14 +43,36 @@ Estado al 2026-11-12:
   opcional en tareas y pasos. Falta la verificación a mano (pruebas 37–48 de la sección 1).
   Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8b-multi-repo-design.md`.
   Plan (13 tasks): `docs/superpowers/plans/2026-11-12-orchestator-plan8b-multi-repo.md`.
+- Plan 8c-1 (Orchestator como tracker MCP de los agentes): **spec y plan listos, sin empezar**.
+  Ambos tienen commit en `master` (`323f8a8` y `0fc7bbf`), sin push. Servidor MCP local por HTTP
+  dentro de la app, con un token por sesión. Tiene 13 herramientas sobre tareas, dependencias,
+  comentarios y documentos, y añade la subpestaña Documentos.
+  Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8c1-mcp-tracker-design.md`.
+  Plan (13 tasks): `docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
 
 ## 0. Retomar aquí
 
-1. Planes 1–8b en `origin/master`. Merge y push solo cuando el usuario lo pida.
-2. Siguiente: **verificar a mano el 8b** en `master` con las pruebas 37–48 de la sección 1 y
-   arreglar lo que falle. Después, **plan 8c** (roles propios + tracker MCP): empezar con `superpowers:brainstorming`.
+1. Planes 1–8b en `origin/master`. Spec y plan del 8c-1 en `master` local, sin push.
+   Merge y push solo cuando el usuario lo pida.
+2. Pendiente, en paralelo: **verificar a mano el 8b** con las pruebas 37–48 de la sección 1 y
+   arreglar lo que falle (en `master`, antes de mergear el 8c-1).
+3. Siguiente: **ejecutar el plan 8c-1**
+   (`docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`, 13 tasks, ninguna hecha).
+   La task 1 crea la rama `plan8c1-mcp` desde `master`. Cada task acaba en un commit.
+   Ejecución preferida por el usuario: `superpowers:executing-plans` en la misma sesión, task por
+   task. Alternativa: `superpowers:subagent-driven-development`. Para empezar:
+   `/superpowers:executing-plans docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
+   Al terminar, sigue el plan 8c-2 (roles propios), que empieza con `superpowers:brainstorming`.
    Cuidado: `docs/superpowers/specs/2026-11-09-orchestator-plan5-git-activity-design.md` tiene
    cambios sin commit del usuario; no tocarlo ni añadirlo a ningún commit.
+
+   Notas para ejecutar el 8c-1:
+   - La única dependencia nueva es `tiny_http = "0.12"` (task 8). Si `server_addr().to_ip()` no
+     compila, el plan da la alternativa `Server::from_listener` con un `TcpListener` propio.
+   - La migración 011 no tiene vuelta atrás: copia `orchestator.db` antes de abrir la app de la rama.
+   - Las pruebas 49 y 50 (las añade la task 13) responden lo que la documentación de Claude Code
+     no aclara: si un servidor de `--mcp-config` pide aprobación y qué versión del protocolo
+     pide. El servidor acepta `2025-03-26`, `2025-06-18` y `2025-11-25`; con otra, responde la última.
 
    Desvíos del plan 8b respecto al documento del plan:
    - Task 2: el test `migration_008_is_the_latest` de `tests/steps.rs` pasó a `tests/repos.rs`
@@ -67,10 +89,11 @@ Estado al 2026-11-12:
      archiva) en `app/src/repos.ts`, con tests. El selector de repo del paso muestra
      "(archivado)" como el de la tarea. Con un repo filtrado sin git, el bloque dice "Este repo
      no es un repositorio git.". La tabla por repo usa `tools`/`git-add`/`git-del`.
-3. Orden replanteado el 2026-11-10: plan 6 (hecho) → 7 (hecho) → 8a (hecho) → 8b (hecho: varios repos
-   por proyecto) → 8c (roles propios + tracker MCP) → 9 (kanban) → 10 (mod de reuniones tipo
-   Granola) → más agentes → Software factory (secciones 2–4).
-4. Descartado el 2026-11-10: el antiguo 8b "importar los tickets de `.scratch/`". Los agentes
+4. Orden replanteado el 2026-11-10 (el 8c se partió en dos el 2026-11-12): plan 6 (hecho) → 7
+   (hecho) → 8a (hecho) → 8b (hecho: varios repos por proyecto) → 8c-1 (tracker MCP: spec y plan
+   listos) → 8c-2 (roles propios) → 9 (kanban) → 10 (mod de reuniones tipo Granola) → más agentes →
+   Software factory (secciones 2–4).
+5. Descartado el 2026-11-10: el antiguo 8b "importar los tickets de `.scratch/`". Los agentes
    escribirán las tareas directamente en Orchestator a través de su servidor MCP, sin pasar por archivos.
    Tampoco hará falta instalar el plugin `mattpocock-skills`: Orchestator trae sus propios
    prompts por rol, adaptados de esas skills (licencia MIT, con atribución).
@@ -138,7 +161,7 @@ Pruebas del plan 7 (verificadas el 2026-11-10):
 27. La consola no muestra errores.
 
 Pruebas del plan 8a (verificadas el 2026-11-10, subpestaña Pipeline, sin el plugin instalado).
-Las 28 y 29 (aviso e instalación del plugin, paso `setup`) quedarán obsoletas con el plan 8c:
+Las 28 y 29 (aviso e instalación del plugin, paso `setup`) quedarán obsoletas con el plan 8c-2:
 28. Sin el plugin sale el aviso; "Instalar" abre una Shell que ejecuta
     `claude plugin install mattpocock-skills@claude-plugins-official`.
 29. "Crear pipeline" crea 9 pasos; solo el primero se puede lanzar y los demás muestran 🔒 con
@@ -224,27 +247,57 @@ los roles para que tareas, pasos, MCP y kanban nazcan sabiendo a qué repo perte
   (historial intacto, tareas y pasos abiertos pasan a sin repo; no se puede quitar el último ni uno
   con terminales vivas); continuar una conversación siempre en el repo original. Detalle en la spec.
 
-**8c: roles propios y tracker MCP.** Replanteado el 2026-11-10: Orchestator deja de
-depender del plugin y pasa a ser el tracker de los agentes.
+**8c-1 (spec y plan listos, sin empezar): Orchestator como tracker MCP de los agentes.** Decidido
+en el brainstorming del 2026-11-12, al partir el antiguo 8c en dos (primero el tracker, para que
+los prompts de los roles se escriban sobre herramientas que ya existen):
+- **Transporte:**
+  - Un servidor MCP local dentro del proceso de la app: HTTP en `127.0.0.1:<puerto libre>`
+    (Streamable HTTP, solo respuestas JSON).
+  - Va en un crate nuevo, `adapter-mcp`, con `tiny_http` y JSON-RPC escrito a mano.
+  - Se descartaron stdio, porque serían dos procesos sobre la misma SQLite y la app no vería sus
+    eventos, y el SDK `rmcp`, porque mete tokio y axum.
+- **Identidad:**
+  - Un token por sesión (UUID solo en memoria) que identifica proyecto, repo y paso; se revoca al
+    cerrar la sesión.
+  - Claude Code lo recibe en `<datos>/mcp/<sesión>.json` vía `--mcp-config`.
+  - `--allowedTools mcp__orchestator__*` preaprueba las herramientas.
+- **Herramientas (13):** `get_context`, `list_tasks`, `get_task`, `create_task`, `update_task`,
+  `set_task_status`, `add_dependency`, `remove_dependency`, `comment_task`, `list_docs`,
+  `get_doc`, `create_doc` y `update_doc`. El repo se puede indicar por id o por nombre.
+- **Límites:** solo el proyecto de la sesión; cualquier estado salvo `done` (Hecha la marca una
+  persona); nada se borra.
+- **Datos (migración 011):** `tasks.origin` (`manual`/`agent`) y `tasks.created_by_session`,
+  `task_comments` y `docs`.
+- **UI:** comentarios en el editor de tareas, contador 💬 en la fila, "Creada por un agente" y
+  subpestaña Documentos (solo lectura y borrar). Evento nuevo `docs://changed`.
+- **Contexto:** la respuesta a `initialize` lleva `instructions` con el proyecto, el repo y las
+  reglas de la sesión, así el agente sabe dónde está antes de que existan los roles.
+- Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8c1-mcp-tracker-design.md`.
+  Plan: `docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
+
+**8c-2: roles propios.** Replanteado el 2026-11-10: Orchestator deja de depender del plugin
+`mattpocock-skills`. Sus prompts usan las herramientas del 8c-1.
 - **Rol** = propósito + prompt de sistema + prompt inicial + herramientas MCP que puede usar. Los
   agentes tienen propósitos distintos según su rol. El catálogo va incluido en `core` (p. ej.
   `domain/roles.rs`, con los textos en `crates/core/roles/*.md` vía `include_str!`). Cada prompt
   se adapta de una skill de [mattpocock/skills](https://github.com/mattpocock/skills) (MIT) y cita
   su origen. El prompt se puede editar por proyecto, como "Editar prompt" del 8a.
-- Al lanzar, `ClaudeCodeAgent` inyecta el rol con `--append-system-prompt` y el prompt inicial,
-  sin escribir nada en el repo. `LaunchCtx` (`crates/core/src/ports/agent.rs`) gana el prompt de
-  sistema y la configuración MCP, junto a `initial_prompt`.
+- Al lanzar, `ClaudeCodeAgent` inyecta el rol con `--append-system-prompt` (o
+  `--append-system-prompt-file`) y el prompt inicial, sin escribir nada en el repo. `LaunchCtx`
+  gana el prompt de sistema; la configuración MCP ya la trae el 8c-1. Ojo: Claude Code guarda el
+  prompt de sistema en la primera petición de la conversación (ver `--system-prompt-snapshot`
+  al continuar).
 - Catálogo inicial:
 
   | Rol | Origen (skill) | Qué hace en Orchestator |
   |---|---|---|
   | Entrevista | `grilling` + `domain-modeling` | Rondas de preguntas con respuesta recomendada; glosario y ADRs en el repo |
   | Investigación | `research` / `prototype` | Notas y ADRs para elegir herramientas |
-  | Spec | `to-spec` | Guarda la spec como documento del proyecto vía MCP |
-  | Tickets | `to-tickets` | Crea tareas verticales (`ready` + agente) y sus `task_deps` vía MCP |
+  | Spec | `to-spec` | Guarda la spec como documento del proyecto (`create_doc`) |
+  | Tickets | `to-tickets` | Crea tareas verticales (`ready` + agente) y sus dependencias (`create_task` con `depends_on`) |
   | Triage | `triage` (+ `AGENT-BRIEF.md`) | Mueve tareas `backlog` → `needs_info`/`ready`/`wontfix` y escribe el brief |
   | Implementar | `implement` + `tdd` | Trabaja una tarea y al terminar la deja en `review` |
-  | Revisión | `code-review` | Revisa el diff contra la tarea |
+  | Revisión | `code-review` | Revisa el diff contra la tarea y comenta (`comment_task`) |
   | PR | `pr` (+ `wizard` para pasos humanos) | Abre el PR |
   | Retro | `retro` | Lecciones del pipeline |
   | Reunión → issues | nuevo | Lee una transcripción y crea issues en `backlog` (lo usa el plan 10) |
@@ -252,12 +305,6 @@ depender del plugin y pasa a ser el tracker de los agentes.
 - Desaparece el paso `setup`, porque ya no hace falta `docs/agents/issue-tracker.md` (el tracker es
   Orchestator). Se retiran la detección y el botón "Instalar" del plugin
   (`crates/agent-claude-code/src/skills.rs`). Una migración pasa los pasos existentes de `/comando` a su rol.
-- **Servidor MCP local** (crate nuevo `adapter-mcp`, un adaptador de entrada sobre `TaskService` y
-  `StepService`). Herramientas: `list_tasks`, `get_task`, `create_task`, `update_task`/`set_status`,
-  `add_dep`, `comment`, `create_doc`/`get_doc` y `list_repos`. Las tareas aceptan el repo del 8b, de
-  modo que el rol Tickets reparte el trabajo entre back y front. Se pasa a Claude Code con `--mcp-config`. Queda por
-  decidir en el brainstorming: transporte stdio (subcomando del ejecutable) o HTTP local con token por sesión.
-- Las tareas creadas por MCP emiten eventos en el `EventBus` y la UI las ve sin recargar.
 - Se descarta la importación de `.scratch/<feature>/issues/*.md`.
 
 ### Plan 9: kanban interno
@@ -288,7 +335,7 @@ crea las demás tareas. Es un módulo hexagonal: puertos en `core` y adaptadores
 ## 4. Planes posteriores
 
 - **Más agentes con telemetría:** Codex, Gemini… cada uno es un crate que implementa
-  `AgentAdapter::telemetry()`. Los roles del 8c son independientes del agente, así que valen para todos.
+  `AgentAdapter::telemetry()`. Los roles del 8c-2 son independientes del agente, así que valen para todos.
 - **Software factory:** plugins (WASM) suscritos al `EventBus` y orquestación multi-agente
   automática sobre los roles, el MCP y el kanban (p. ej. trabajar la frontera de tareas en paralelo,
   como `implement-spec`). Se usará el vocabulario de la skill `software-factory` de mattpocock/skills
@@ -313,4 +360,6 @@ crea las demás tareas. Es un módulo hexagonal: puertos en `core` y adaptadores
 
 Abre Claude Code en `E:\Orchestator` y pide, por ejemplo:
 "Lee docs/next-steps.md y continúa por la sección 0".
+Para ejecutar directamente el plan 8c-1:
+`/superpowers:executing-plans docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
 Los specs y planes anteriores están en `docs/superpowers/specs/` y `docs/superpowers/plans/`.
