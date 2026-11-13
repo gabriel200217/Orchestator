@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use orchestator_core::domain::{Project, SessionId};
 use orchestator_core::ports::{
-    AgentAdapter, CommandSpec, LaunchCtx, TelemetryCtx, TelemetrySource,
+    AgentAdapter, CommandSpec, LaunchCtx, TelemetryCtx, TelemetrySource, ToolGrant,
 };
 use orchestator_core::{CoreError, CoreResult};
 
@@ -13,6 +13,8 @@ use crate::ClaudeTranscriptSource;
 pub struct ClaudeCodeAgent {
     program: String,
     projects_root: PathBuf,
+    /// Carpeta de la configuración del MCP de cada sesión. Sin ella, no hay herramientas.
+    runtime_dir: Option<PathBuf>,
 }
 
 impl ClaudeCodeAgent {
@@ -20,6 +22,7 @@ impl ClaudeCodeAgent {
         Self {
             program: "claude".into(),
             projects_root,
+            runtime_dir: None,
         }
     }
 
@@ -32,6 +35,64 @@ impl ClaudeCodeAgent {
     /// `~/.claude/projects`, donde Claude Code guarda los transcripts.
     pub fn default_root() -> Option<PathBuf> {
         dirs::home_dir().map(|home| home.join(".claude").join("projects"))
+    }
+
+    /// Carpeta donde escribir `<sesión>.json` con el MCP de Orchestator.
+    pub fn with_runtime_dir(mut self, dir: PathBuf) -> Self {
+        self.runtime_dir = Some(dir);
+        self
+    }
+
+    fn config_path(&self, session_id: SessionId) -> Option<PathBuf> {
+        self.runtime_dir
+            .as_ref()
+            .map(|d| d.join(format!("{session_id}.json")))
+    }
+
+    /// Borra las configuraciones de una ejecución anterior (las sesiones no
+    /// sobreviven a la app). Devuelve cuántas borró.
+    pub fn sweep_runtime_dir(&self) -> usize {
+        let Some(dir) = &self.runtime_dir else {
+            return 0;
+        };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return 0;
+        };
+        entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .filter(|p| std::fs::remove_file(p).is_ok())
+            .count()
+    }
+
+    /// Escribe la configuración del MCP de la sesión; None sin `runtime_dir`.
+    fn write_mcp_config(
+        &self,
+        session_id: SessionId,
+        grant: &ToolGrant,
+    ) -> CoreResult<Option<PathBuf>> {
+        let Some(path) = self.config_path(session_id) else {
+            return Ok(None);
+        };
+        let mut servers = serde_json::Map::new();
+        servers.insert(
+            grant.name.clone(),
+            serde_json::json!({
+                "type": "http",
+                "url": grant.url,
+                "headers": { "Authorization": format!("Bearer {}", grant.token) },
+            }),
+        );
+        let config = serde_json::json!({ "mcpServers": servers });
+        let write = || -> std::io::Result<()> {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&path, serde_json::to_vec_pretty(&config)?)
+        };
+        write().map_err(|e| CoreError::Agent(format!("no se pudo preparar el MCP: {e}")))?;
+        Ok(Some(path))
     }
 }
 
@@ -66,6 +127,17 @@ impl AgentAdapter for ClaudeCodeAgent {
         for dir in ctx.extra_dirs.iter().filter(|d| d.is_dir()) {
             args.extend(["--add-dir".to_string(), dir.to_string_lossy().into_owned()]);
         }
+        // `--mcp-config` y `--allowedTools` también son variádicos: antes de `--session-id`.
+        if let Some(grant) = &ctx.tools
+            && let Some(path) = self.write_mcp_config(ctx.session_id, grant)?
+        {
+            args.extend([
+                "--mcp-config".to_string(),
+                path.to_string_lossy().into_owned(),
+                "--allowedTools".into(),
+                format!("mcp__{}__*", grant.name),
+            ]);
+        }
         args.extend(["--session-id".to_string(), ctx.session_id.to_string()]);
         if let Some(prompt) = &ctx.initial_prompt {
             args.push(prompt.clone());
@@ -93,6 +165,16 @@ impl AgentAdapter for ClaudeCodeAgent {
 
     fn has_telemetry(&self) -> bool {
         true
+    }
+
+    fn supports_tools(&self) -> bool {
+        self.runtime_dir.is_some()
+    }
+
+    fn cleanup(&self, session_id: SessionId) {
+        if let Some(path) = self.config_path(session_id) {
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     fn telemetry(&self, ctx: &TelemetryCtx) -> Option<Box<dyn TelemetrySource>> {
@@ -147,6 +229,87 @@ mod tests {
             ("claude-code", "Claude Code", true)
         );
         assert!(a.has_telemetry());
+        assert!(!a.supports_tools());
+    }
+
+    fn grant() -> ToolGrant {
+        ToolGrant {
+            name: "orchestator".into(),
+            url: "http://127.0.0.1:4567/mcp".into(),
+            token: "tok".into(),
+        }
+    }
+
+    #[test]
+    fn tools_write_the_config_and_go_before_session_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("mcp");
+        let a = agent(dir.path()).with_runtime_dir(runtime.clone());
+        assert!(a.supports_tools());
+        let mut ctx = ctx_for(dir.path());
+        ctx.tools = Some(grant());
+        ctx.initial_prompt = Some("/to-spec".into());
+        let spec = a
+            .command(&project_at(dir.path().to_path_buf()), &ctx)
+            .unwrap();
+        let file = runtime.join(format!("{}.json", ctx.session_id));
+        let at = spec.args.iter().position(|x| x == "--mcp-config").unwrap();
+        assert_eq!(spec.args[at + 1], file.to_string_lossy());
+        assert_eq!(spec.args[at + 2], "--allowedTools");
+        assert_eq!(spec.args[at + 3], "mcp__orchestator__*");
+        let sid = spec.args.iter().position(|x| x == "--session-id").unwrap();
+        assert!(at < sid);
+        assert_eq!(spec.args.last().unwrap(), "/to-spec");
+        let config: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let server = &config["mcpServers"]["orchestator"];
+        assert_eq!(server["type"], "http");
+        assert_eq!(server["url"], "http://127.0.0.1:4567/mcp");
+        assert_eq!(server["headers"]["Authorization"], "Bearer tok");
+        a.cleanup(ctx.session_id);
+        assert!(!file.exists());
+        a.cleanup(ctx.session_id); // sin error si ya no está
+    }
+
+    #[test]
+    fn without_runtime_dir_there_are_no_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = agent(dir.path());
+        assert!(!a.supports_tools());
+        let mut ctx = ctx_for(dir.path());
+        ctx.tools = Some(grant());
+        let spec = a
+            .command(&project_at(dir.path().to_path_buf()), &ctx)
+            .unwrap();
+        assert!(!spec.args.contains(&"--mcp-config".to_string()));
+    }
+
+    #[test]
+    fn an_unwritable_runtime_dir_is_an_agent_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("es-un-archivo");
+        std::fs::write(&blocker, "").unwrap();
+        let a = agent(dir.path()).with_runtime_dir(blocker.join("mcp"));
+        let mut ctx = ctx_for(dir.path());
+        ctx.tools = Some(grant());
+        match a.command(&project_at(dir.path().to_path_buf()), &ctx) {
+            Err(CoreError::Agent(m)) => assert!(m.starts_with("no se pudo preparar el MCP"), "{m}"),
+            other => panic!("se esperaba un error de agente: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sweep_removes_only_json_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("mcp");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(runtime.join("a.json"), "{}").unwrap();
+        std::fs::write(runtime.join("b.json"), "{}").unwrap();
+        std::fs::write(runtime.join("nota.txt"), "x").unwrap();
+        let a = agent(dir.path()).with_runtime_dir(runtime.clone());
+        assert_eq!(a.sweep_runtime_dir(), 2);
+        assert!(runtime.join("nota.txt").exists());
+        assert_eq!(agent(dir.path()).sweep_runtime_dir(), 0);
     }
 
     #[test]
