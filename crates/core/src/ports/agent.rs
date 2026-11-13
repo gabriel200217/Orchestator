@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::CoreResult;
 use crate::domain::{AgentUsage, Project, SessionId, ToolEvent};
-use crate::ports::CommandSpec;
+use crate::ports::{CommandSpec, ToolGrant};
 
 /// Datos de la sesión que se va a lanzar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +18,8 @@ pub struct LaunchCtx {
     pub cwd: PathBuf,
     /// Otras carpetas que el agente puede ver (`--add-dir`).
     pub extra_dirs: Vec<PathBuf>,
+    /// Servidor de herramientas de Orchestator (solo si el agente lo admite).
+    pub tools: Option<ToolGrant>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +67,12 @@ pub trait AgentAdapter: Send + Sync {
     fn has_telemetry(&self) -> bool {
         false
     }
+    /// Si sabe conectarse al servidor de herramientas de Orchestator (`ctx.tools`).
+    fn supports_tools(&self) -> bool {
+        false
+    }
+    /// Limpieza al cerrar la sesión (p. ej., borrar su configuración del MCP).
+    fn cleanup(&self, _session_id: SessionId) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

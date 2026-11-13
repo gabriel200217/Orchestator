@@ -130,6 +130,7 @@ mod tests {
             initial_prompt: None,
             cwd: cwd.to_path_buf(),
             extra_dirs: vec![],
+            tools: None,
         }
     }
 

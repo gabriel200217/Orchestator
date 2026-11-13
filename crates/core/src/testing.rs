@@ -77,7 +77,7 @@ impl ProjectRepo for InMemoryProjectRepo {
 
 /// Agente que devuelve siempre `program` sin tocar el sistema de archivos.
 /// Sus argumentos reflejan el `LaunchCtx`:
-/// `[--add-dir <d>]… --session <id> [--resume <prev>] [--prompt <p>]`.
+/// `[--add-dir <d>]… [--mcp <token>] --session <id> [--resume <prev>] [--prompt <p>]`.
 pub struct StaticAgent {
     pub id: String,
     pub program: String,
@@ -85,6 +85,8 @@ pub struct StaticAgent {
     telemetry: Option<FakeTelemetry>,
     /// Sesiones sin conversación guardada (como un transcript que nunca se creó).
     empty: Arc<Mutex<HashSet<SessionId>>>,
+    tools: bool,
+    cleanups: Arc<Mutex<Vec<SessionId>>>,
 }
 
 impl StaticAgent {
@@ -95,6 +97,8 @@ impl StaticAgent {
             resumable: false,
             telemetry: None,
             empty: Arc::default(),
+            tools: false,
+            cleanups: Arc::default(),
         }
     }
 
@@ -113,6 +117,13 @@ impl StaticAgent {
         self.telemetry = Some(telemetry);
         self
     }
+
+    /// Acepta el servidor de herramientas; anota en `cleanups` cada limpieza.
+    pub fn with_tools(mut self, cleanups: Arc<Mutex<Vec<SessionId>>>) -> Self {
+        self.tools = true;
+        self.cleanups = cleanups;
+        self
+    }
 }
 
 impl AgentAdapter for StaticAgent {
@@ -126,6 +137,9 @@ impl AgentAdapter for StaticAgent {
         let mut args = Vec::new();
         for d in &ctx.extra_dirs {
             args.extend(["--add-dir".to_string(), d.to_string_lossy().into_owned()]);
+        }
+        if let Some(t) = &ctx.tools {
+            args.extend(["--mcp".to_string(), t.token.clone()]);
         }
         args.extend(["--session".to_string(), ctx.session_id.to_string()]);
         if let Some(prev) = ctx.resume_from {
@@ -152,6 +166,12 @@ impl AgentAdapter for StaticAgent {
     }
     fn has_telemetry(&self) -> bool {
         self.telemetry.is_some()
+    }
+    fn supports_tools(&self) -> bool {
+        self.tools
+    }
+    fn cleanup(&self, session_id: SessionId) {
+        self.cleanups.lock().unwrap().push(session_id);
     }
 }
 
@@ -1458,5 +1478,47 @@ impl DocRepo for InMemoryDocRepo {
             return Err(CoreError::NotFound(format!("documento {id}")));
         }
         Ok(())
+    }
+}
+
+// ---------------------------------------------------------------- Servidor de herramientas
+
+use crate::ports::{AgentCaller, ToolGrant, ToolServer};
+
+/// Anota los permisos que da y los que revoca. Token: `tok-<session_id>`.
+#[derive(Default)]
+pub struct FakeToolServer {
+    grants: Mutex<Vec<AgentCaller>>,
+    revoked: Mutex<Vec<SessionId>>,
+    fail_next: AtomicBool,
+}
+
+impl FakeToolServer {
+    pub fn grants(&self) -> Vec<AgentCaller> {
+        self.grants.lock().unwrap().clone()
+    }
+    pub fn revoked(&self) -> Vec<SessionId> {
+        self.revoked.lock().unwrap().clone()
+    }
+    pub fn fail_next(&self) {
+        self.fail_next.store(true, Ordering::SeqCst);
+    }
+}
+
+impl ToolServer for FakeToolServer {
+    fn grant(&self, caller: AgentCaller) -> CoreResult<ToolGrant> {
+        if self.fail_next.swap(false, Ordering::SeqCst) {
+            return Err(CoreError::Agent("grant falló (fake)".into()));
+        }
+        let token = format!("tok-{}", caller.session_id);
+        self.grants.lock().unwrap().push(caller);
+        Ok(ToolGrant {
+            name: "orchestator".into(),
+            url: "http://fake/mcp".into(),
+            token,
+        })
+    }
+    fn revoke(&self, session_id: &SessionId) {
+        self.revoked.lock().unwrap().push(*session_id);
     }
 }

@@ -108,6 +108,7 @@ impl AppState {
             idle: Duration::minutes(IDLE_MINUTES),
             telemetry: telemetry.clone(),
             events: events.clone(),
+            tool_server: None,
         });
 
         let repos = RepoService::new(RepoDeps {

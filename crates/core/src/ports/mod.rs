@@ -7,6 +7,7 @@ mod repos;
 mod steps;
 mod tasks;
 mod terminal;
+mod tool_server;
 mod vcs;
 
 pub use agent::*;
@@ -18,4 +19,5 @@ pub use repos::*;
 pub use steps::*;
 pub use tasks::*;
 pub use terminal::*;
+pub use tool_server::*;
 pub use vcs::*;
