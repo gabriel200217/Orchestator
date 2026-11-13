@@ -351,6 +351,8 @@ pub struct TaskView {
     pub depends_on: Vec<TaskId>,
     /// Solo las dependencias abiertas.
     pub blocked_by: Vec<TaskId>,
+    /// Cuántos comentarios tiene.
+    pub comment_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

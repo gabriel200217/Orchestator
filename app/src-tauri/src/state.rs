@@ -16,8 +16,8 @@ use orchestator_core::services::{
 use orchestator_git::GitCli;
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
-    Db, SqliteActivityRepo, SqliteMilestoneRepo, SqliteProjectRepo, SqliteRepoRepo,
-    SqliteSessionPendingRepo, SqliteSessionRepo, SqliteStepRepo, SqliteTaskRepo,
+    Db, SqliteActivityRepo, SqliteCommentRepo, SqliteMilestoneRepo, SqliteProjectRepo,
+    SqliteRepoRepo, SqliteSessionPendingRepo, SqliteSessionRepo, SqliteStepRepo, SqliteTaskRepo,
     SqliteToolCallRepo, SqliteUsageRepo,
 };
 
@@ -52,6 +52,7 @@ impl AppState {
         let milestone_repo = Arc::new(SqliteMilestoneRepo::new(db.clone()));
         let step_repo = Arc::new(SqliteStepRepo::new(db.clone()));
         let repo_repo = Arc::new(SqliteRepoRepo::new(db.clone()));
+        let comment_repo = Arc::new(SqliteCommentRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
@@ -123,6 +124,7 @@ impl AppState {
                 projects: project_repo.clone(),
                 milestones: milestone_repo,
                 tasks: task_repo.clone(),
+                comments: comment_repo,
                 repos: repo_repo.clone(),
                 clock: clock.clone(),
                 events: events.clone(),

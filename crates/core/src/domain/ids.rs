@@ -48,3 +48,4 @@ id_type!(MilestoneId);
 id_type!(TaskId);
 id_type!(StepId);
 id_type!(RepoId);
+id_type!(CommentId);

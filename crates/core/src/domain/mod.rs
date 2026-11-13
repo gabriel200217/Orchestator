@@ -1,3 +1,4 @@
+mod comments;
 mod dashboard;
 mod git;
 mod ids;
@@ -10,6 +11,7 @@ mod tasks;
 mod tools;
 mod usage;
 
+pub use comments::*;
 pub use dashboard::*;
 pub use git::*;
 pub use ids::*;

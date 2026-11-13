@@ -862,16 +862,20 @@ mod git_fake_tests {
         );
     }
 }
-use crate::domain::{Milestone, MilestoneId, Progress, Task, TaskDep, TaskId, progress};
-use crate::ports::{MilestoneRepo, TaskRepo};
+use crate::domain::{
+    Milestone, MilestoneId, Progress, Task, TaskComment, TaskDep, TaskId, progress,
+};
+use crate::ports::{CommentRepo, MilestoneRepo, TaskRepo};
 
 /// Hitos, tareas y dependencias en memoria; imita las FK de SQLite
-/// (borrar un hito deja sus tareas sin hito; borrar una tarea borra sus dependencias).
+/// (borrar un hito deja sus tareas sin hito; borrar una tarea borra sus dependencias
+/// y sus comentarios).
 #[derive(Default)]
 pub struct InMemoryTaskStore {
     milestones: Mutex<Vec<Milestone>>,
     tasks: Mutex<Vec<Task>>,
     deps: Mutex<Vec<TaskDep>>,
+    comments: Mutex<Vec<TaskComment>>,
 }
 
 impl MilestoneRepo for InMemoryTaskStore {
@@ -950,6 +954,7 @@ impl TaskRepo for InMemoryTaskStore {
             .lock()
             .unwrap()
             .retain(|d| d.task_id != *id && d.blocked_by != *id);
+        self.comments.lock().unwrap().retain(|c| c.task_id != *id);
         Ok(())
     }
     fn get(&self, id: &TaskId) -> CoreResult<Option<Task>> {
@@ -1040,6 +1045,42 @@ impl TaskRepo for InMemoryTaskStore {
             .into_iter()
             .map(|(pid, ts)| (pid, progress(ts)))
             .collect())
+    }
+}
+
+impl CommentRepo for InMemoryTaskStore {
+    fn add(&self, c: &TaskComment) -> CoreResult<()> {
+        self.comments.lock().unwrap().push(c.clone());
+        Ok(())
+    }
+    fn list_for_task(&self, task_id: &TaskId) -> CoreResult<Vec<TaskComment>> {
+        let mut out: Vec<TaskComment> = self
+            .comments
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.task_id == *task_id)
+            .cloned()
+            .collect();
+        out.sort_by_key(|c| c.created_at);
+        Ok(out)
+    }
+    fn counts_for_project(&self, project_id: &ProjectId) -> CoreResult<HashMap<TaskId, usize>> {
+        let ids: HashSet<TaskId> = self
+            .tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.project_id == *project_id)
+            .map(|t| t.id)
+            .collect();
+        let mut out = HashMap::new();
+        for c in self.comments.lock().unwrap().iter() {
+            if ids.contains(&c.task_id) {
+                *out.entry(c.task_id).or_insert(0) += 1;
+            }
+        }
+        Ok(out)
     }
 }
 
