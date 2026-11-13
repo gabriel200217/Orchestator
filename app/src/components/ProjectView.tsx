@@ -7,6 +7,7 @@ import { ReposPanel } from "./ReposPanel";
 import { MetricsPanel } from "./MetricsPanel";
 import { TasksPanel } from "./tasks/TasksPanel";
 import { PipelinePanel } from "./pipeline/PipelinePanel";
+import { DocsPanel } from "./docs/DocsPanel";
 import { loadPref, savePref } from "../prefs";
 import { archivePrompt, type OpenExtra } from "../terminals";
 import { activeRepos, defaultRepo, multiRepo } from "../repos";
@@ -30,8 +31,8 @@ export function ProjectView({ project, agents, liveTerminals, onOpenAgent, onArc
   useEffect(() => setRepoId(firstRepo), [project.id, firstRepo]);
   // Si el elegido se archivó, vuelve al primero.
   const chosen = active.find((r) => r.id === repoId) ?? defaultRepo(project.repos);
-  const [tab, setTab] = useState(() => loadPref("project.tab", ["tasks", "pipeline", "metrics"] as const, "tasks"));
-  const pick = (t: "tasks" | "pipeline" | "metrics") => {
+  const [tab, setTab] = useState(() => loadPref("project.tab", ["tasks", "pipeline", "docs", "metrics"] as const, "tasks"));
+  const pick = (t: "tasks" | "pipeline" | "docs" | "metrics") => {
     setTab(t);
     savePref("project.tab", t);
   };
@@ -85,10 +86,12 @@ export function ProjectView({ project, agents, liveTerminals, onOpenAgent, onArc
       <nav className="subtabs" role="tablist">
         <button role="tab" aria-selected={tab === "tasks"} className={tab === "tasks" ? "active" : ""} onClick={() => pick("tasks")}>Tareas</button>
         <button role="tab" aria-selected={tab === "pipeline"} className={tab === "pipeline" ? "active" : ""} onClick={() => pick("pipeline")}>Pipeline</button>
+        <button role="tab" aria-selected={tab === "docs"} className={tab === "docs" ? "active" : ""} onClick={() => pick("docs")}>Documentos</button>
         <button role="tab" aria-selected={tab === "metrics"} className={tab === "metrics" ? "active" : ""} onClick={() => pick("metrics")}>Métricas</button>
       </nav>
       {tab === "tasks" && <TasksPanel projectId={project.id} repos={project.repos} />}
       {tab === "pipeline" && <PipelinePanel project={project} onOpenAgent={onOpenAgent} />}
+      {tab === "docs" && <DocsPanel project={project} />}
       {tab === "metrics" && <MetricsPanel projectId={project.id} repos={project.repos} />}
     </section>
   );

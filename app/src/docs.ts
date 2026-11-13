@@ -1,4 +1,5 @@
-import type { TaskOrigin } from "./types";
+import { activeRepos, multiRepo, repoName } from "./repos";
+import type { RepoDto, TaskOrigin } from "./types";
 
 /** "hace un momento", "hace 5 min", "hace 3 h", "hace 2 d" o, desde 30 días, la fecha (AAAA-MM-DD). */
 export function relativeTime(iso: string, now: Date): string {
@@ -20,4 +21,11 @@ export function originText(
   fmt: (d: Date) => string = (d) => d.toLocaleString(),
 ): string | null {
   return origin === "agent" ? `Creada por un agente · ${fmt(new Date(createdAt))}` : null;
+}
+
+/** Repo de un documento para la lista: solo con varios repos; "(archivado)" si ya no está activo. */
+export function docRepoLabel(repos: RepoDto[], repoId: string | null): string | null {
+  if (repoId === null || !multiRepo(repos)) return null;
+  const archived = !activeRepos(repos).some((r) => r.id === repoId);
+  return `${repoName(repos, repoId)}${archived ? " (archivado)" : ""}`;
 }
