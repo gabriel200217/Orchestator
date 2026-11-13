@@ -43,8 +43,8 @@ Estado al 2026-11-13:
   opcional en tareas y pasos. Falta la verificación a mano (pruebas 37–48 de la sección 1).
   Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8b-multi-repo-design.md`.
   Plan (13 tasks): `docs/superpowers/plans/2026-11-12-orchestator-plan8b-multi-repo.md`.
-- Plan 8c-1 (Orchestator como tracker MCP de los agentes): mergeado en `master` el 2026-11-13
-  (`05869ec`), sin push (13 tasks, un commit cada una).
+- Plan 8c-1 (Orchestator como tracker MCP de los agentes): mergeado en `master` y
+  `origin/master` el 2026-11-13 (`05869ec`; 13 tasks, un commit cada una).
   Servidor MCP local por HTTP (`tiny_http`, crate `adapter-mcp`) dentro de la app, con un token
   por sesión que Claude Code recibe en `<datos>/mcp/<sesión>.json` vía `--mcp-config`. Tiene 13
   herramientas sobre tareas, dependencias, comentarios y documentos (migración 011). La UI suma
@@ -55,8 +55,8 @@ Estado al 2026-11-13:
 
 ## 0. Retomar aquí
 
-1. Planes 1–8b en `origin/master`. El 8c-1 está mergeado en `master` local (`05869ec`), sin
-   push; la rama `plan8c1-mcp` ya no existe. Push solo cuando el usuario lo pida.
+1. Planes 1–8c-1 en `origin/master` (el 8c-1, `05869ec`; la rama `plan8c1-mcp` ya no existe).
+   Merge y push solo cuando el usuario lo pida.
 2. Pendiente, en paralelo: **verificar a mano el 8b** con las pruebas 37–48 de la sección 1 y
    arreglar lo que falle (en `master`).
 3. Siguiente: **verificar a mano el 8c-1** con las pruebas 49–56 de la sección 1 y arreglar lo
