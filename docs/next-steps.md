@@ -1,6 +1,6 @@
 # Orchestator — Próximos pasos
 
-Estado al 2026-11-12:
+Estado al 2026-11-13:
 - Plan 1 (proyectos, terminales y tiempo) y plan 2 (telemetría de Claude Code, bus de eventos
   y robustez): en `master` y `origin/master`.
 - Plan 3 (dashboard global): en `master` y `origin/master` (`7d4d827`). Dashboard como pantalla
@@ -43,36 +43,41 @@ Estado al 2026-11-12:
   opcional en tareas y pasos. Falta la verificación a mano (pruebas 37–48 de la sección 1).
   Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8b-multi-repo-design.md`.
   Plan (13 tasks): `docs/superpowers/plans/2026-11-12-orchestator-plan8b-multi-repo.md`.
-- Plan 8c-1 (Orchestator como tracker MCP de los agentes): **spec y plan listos, sin empezar**.
-  Ambos tienen commit en `master` (`323f8a8` y `0fc7bbf`), sin push. Servidor MCP local por HTTP
-  dentro de la app, con un token por sesión. Tiene 13 herramientas sobre tareas, dependencias,
-  comentarios y documentos, y añade la subpestaña Documentos.
+- Plan 8c-1 (Orchestator como tracker MCP de los agentes): **hecho en la rama `plan8c1-mcp`,
+  pendiente de merge** (13 tasks, un commit cada una, sin push; spec y plan en `master`).
+  Servidor MCP local por HTTP (`tiny_http`, crate `adapter-mcp`) dentro de la app, con un token
+  por sesión que Claude Code recibe en `<datos>/mcp/<sesión>.json` vía `--mcp-config`. Tiene 13
+  herramientas sobre tareas, dependencias, comentarios y documentos (migración 011). La UI suma
+  comentarios en el editor de tareas, "Creada por un agente" y la subpestaña Documentos.
+  Falta la verificación a mano (pruebas 49–56 de la sección 1).
   Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8c1-mcp-tracker-design.md`.
   Plan (13 tasks): `docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
 
 ## 0. Retomar aquí
 
-1. Planes 1–8b en `origin/master`. Spec y plan del 8c-1 en `master` local, sin push.
-   Merge y push solo cuando el usuario lo pida.
+1. Planes 1–8b en `origin/master`. El 8c-1 está en la rama `plan8c1-mcp` (sale de `master`,
+   que tiene su spec y su plan sin push). Merge y push solo cuando el usuario lo pida.
 2. Pendiente, en paralelo: **verificar a mano el 8b** con las pruebas 37–48 de la sección 1 y
    arreglar lo que falle (en `master`, antes de mergear el 8c-1).
-3. Siguiente: **ejecutar el plan 8c-1**
-   (`docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`, 13 tasks, ninguna hecha).
-   La task 1 crea la rama `plan8c1-mcp` desde `master`. Cada task acaba en un commit.
-   Ejecución preferida por el usuario: `superpowers:executing-plans` en la misma sesión, task por
-   task. Alternativa: `superpowers:subagent-driven-development`. Para empezar:
-   `/superpowers:executing-plans docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
-   Al terminar, sigue el plan 8c-2 (roles propios), que empieza con `superpowers:brainstorming`.
+3. Siguiente: **verificar a mano el 8c-1** con las pruebas 49–56 de la sección 1 (desde la rama
+   `plan8c1-mcp`) y arreglar lo que falle en la rama. Merge cuando el usuario lo pida. Después,
+   el plan 8c-2 (roles propios), que empieza con `superpowers:brainstorming`.
    Cuidado: `docs/superpowers/specs/2026-11-09-orchestator-plan5-git-activity-design.md` tiene
    cambios sin commit del usuario; no tocarlo ni añadirlo a ningún commit.
 
-   Notas para ejecutar el 8c-1:
-   - La única dependencia nueva es `tiny_http = "0.12"` (task 8). Si `server_addr().to_ip()` no
-     compila, el plan da la alternativa `Server::from_listener` con un `TcpListener` propio.
+   Notas para verificar el 8c-1:
    - La migración 011 no tiene vuelta atrás: copia `orchestator.db` antes de abrir la app de la rama.
-   - Las pruebas 49 y 50 (las añade la task 13) responden lo que la documentación de Claude Code
-     no aclara: si un servidor de `--mcp-config` pide aprobación y qué versión del protocolo
-     pide. El servidor acepta `2025-03-26`, `2025-06-18` y `2025-11-25`; con otra, responde la última.
+   - Las pruebas 49 y 50 responden lo que la documentación de Claude Code no aclara: si un
+     servidor de `--mcp-config` pide aprobación y qué versión del protocolo pide. El servidor
+     acepta `2025-03-26`, `2025-06-18` y `2025-11-25`; con otra, responde la última.
+   - Si el servidor no arranca, la app lo registra con `eprintln!` ("servidor MCP no disponible")
+     y las sesiones se abren sin herramientas.
+
+   Desvíos del plan 8c-1 respecto al documento del plan:
+   - Task 8: en `serve` (`crates/adapter-mcp/src/server.rs`), el closure `header` recibe
+     `&'static str` porque `tiny_http::HeaderField::equiv` solo acepta `&'static str`.
+     `server_addr().to_ip()` compiló, así que no hizo falta la alternativa `Server::from_listener`.
+   - Lo demás, tal cual el plan.
 
    Desvíos del plan 8b respecto al documento del plan:
    - Task 2: el test `migration_008_is_the_latest` de `tests/steps.rs` pasó a `tests/repos.rs`
@@ -90,8 +95,8 @@ Estado al 2026-11-12:
      "(archivado)" como el de la tarea. Con un repo filtrado sin git, el bloque dice "Este repo
      no es un repositorio git.". La tabla por repo usa `tools`/`git-add`/`git-del`.
 4. Orden replanteado el 2026-11-10 (el 8c se partió en dos el 2026-11-12): plan 6 (hecho) → 7
-   (hecho) → 8a (hecho) → 8b (hecho: varios repos por proyecto) → 8c-1 (tracker MCP: spec y plan
-   listos) → 8c-2 (roles propios) → 9 (kanban) → 10 (mod de reuniones tipo Granola) → más agentes →
+   (hecho) → 8a (hecho) → 8b (hecho: varios repos por proyecto) → 8c-1 (tracker MCP: hecho en
+   rama) → 8c-2 (roles propios) → 9 (kanban) → 10 (mod de reuniones tipo Granola) → más agentes →
    Software factory (secciones 2–4).
 5. Descartado el 2026-11-10: el antiguo 8b "importar los tickets de `.scratch/`". Los agentes
    escribirán las tareas directamente en Orchestator a través de su servidor MCP, sin pasar por archivos.
@@ -111,6 +116,8 @@ Estado al 2026-11-12:
 - La base de datos de desarrollo pasará a la migración 010 al abrir la app desde `master`
   (plan 8b): la 010 borra `projects.path` y una versión anterior de la app ya no podrá
   abrirla ("creada por una versión más nueva"). Haz copia de `orchestator.db` antes de probar.
+- La base de datos de desarrollo pasará a la migración 011 al abrir la app desde la rama
+  `plan8c1-mcp`; haz copia de `orchestator.db` antes de probar.
 
 ## 1. Pruebas manuales pendientes de los planes 1–2
 
@@ -189,6 +196,16 @@ Pruebas del plan 8b (pendientes). Antes, copia `orchestator.db` (la migración 0
 47. Tareas y pasos: el selector de repo guarda el valor; el chip aparece en la fila. Un paso con repo abre la pestaña "Proyecto · repo · Paso" en ese repo.
 48. La consola no muestra errores ni violaciones de CSP.
 
+Pruebas del plan 8c-1 (pendientes). Antes, copia `orchestator.db` (la migración 011 no tiene vuelta atrás):
+49. Abrir Claude Code en un proyecto: `/mcp` muestra `orchestator` conectado. Anotar si pide aprobación.
+50. "Lista mis tareas" devuelve las del proyecto sin pedir permiso por la herramienta.
+51. "Crea una tarea X que dependa de Y en el repo front": aparece al momento en Tareas, con 🔒 y "Creada por un agente".
+52. "Marca X como hecha" se rechaza con "Solo una persona puede marcar una tarea como hecha…"; "déjala en review" funciona.
+53. Comentar desde el agente y desde la UI: los dos salen en orden con su icono y el contador 💬 de la fila.
+54. "Escribe la spec como documento": aparece en Documentos; "actualízala" cambia el texto; Borrar pide confirmación.
+55. Cerrar la sesión borra su archivo de `<datos>/mcp/`. Una sesión de otro proyecto no ve las tareas del primero.
+56. Una Shell no tiene archivo ni token; la consola no muestra errores ni violaciones de CSP.
+
 Anota lo que falle (qué hiciste, qué esperabas y qué viste) para arreglarlo primero.
 
 ## 2. Plan 6 (hecho): tareas e hitos con estados y dependencias
@@ -247,7 +264,7 @@ los roles para que tareas, pasos, MCP y kanban nazcan sabiendo a qué repo perte
   (historial intacto, tareas y pasos abiertos pasan a sin repo; no se puede quitar el último ni uno
   con terminales vivas); continuar una conversación siempre en el repo original. Detalle en la spec.
 
-**8c-1 (spec y plan listos, sin empezar): Orchestator como tracker MCP de los agentes.** Decidido
+**8c-1 (hecho en la rama `plan8c1-mcp`, falta verificarlo a mano): Orchestator como tracker MCP de los agentes.** Decidido
 en el brainstorming del 2026-11-12, al partir el antiguo 8c en dos (primero el tracker, para que
 los prompts de los roles se escriban sobre herramientas que ya existen):
 - **Transporte:**
@@ -360,6 +377,5 @@ crea las demás tareas. Es un módulo hexagonal: puertos en `core` y adaptadores
 
 Abre Claude Code en `E:\Orchestator` y pide, por ejemplo:
 "Lee docs/next-steps.md y continúa por la sección 0".
-Para ejecutar directamente el plan 8c-1:
-`/superpowers:executing-plans docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
+Para probar el 8c-1: `git switch plan8c1-mcp`, copia `orchestator.db` y sigue las pruebas 49–56.
 Los specs y planes anteriores están en `docs/superpowers/specs/` y `docs/superpowers/plans/`.
