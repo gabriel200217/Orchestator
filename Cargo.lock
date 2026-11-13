@@ -2415,6 +2415,7 @@ dependencies = [
  "orchestator-agent-generic",
  "orchestator-core",
  "orchestator-git",
+ "orchestator-mcp",
  "orchestator-pty",
  "orchestator-sqlite",
  "serde",

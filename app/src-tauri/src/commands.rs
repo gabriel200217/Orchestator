@@ -6,10 +6,10 @@ use orchestator_agent_claude_code::{
 };
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
-    ArchiveImpact, Dashboard, GitReport, LaunchPlan, Milestone, MilestoneId, MilestonePatch,
-    NewMilestone, NewProject, NewRepo, NewTask, Project, ProjectId, ProjectPipeline, ProjectTasks,
-    Repo, RepoId, Session, SessionGit, SessionId, Step, StepId, Task, TaskId, TaskPatch,
-    TaskStatus, TimeTotals, ToolStats, UsageTotals,
+    ArchiveImpact, Author, Dashboard, Doc, DocId, DocSummary, GitReport, LaunchPlan, Milestone,
+    MilestoneId, MilestonePatch, NewMilestone, NewProject, NewRepo, NewTask, Project, ProjectId,
+    ProjectPipeline, ProjectTasks, Repo, RepoId, Session, SessionGit, SessionId, Step, StepId,
+    Task, TaskComment, TaskId, TaskPatch, TaskStatus, TimeTotals, ToolStats, UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
 use orchestator_core::services::{Direction, LaunchOptions};
@@ -406,6 +406,44 @@ pub fn task_dep_remove(
     blocked_by: TaskId,
 ) -> Result<(), String> {
     state.tasks.remove_dep(&task_id, &blocked_by).map_err(err)
+}
+
+#[tauri::command]
+pub fn task_comments(
+    state: State<'_, AppState>,
+    task_id: TaskId,
+) -> Result<Vec<TaskComment>, String> {
+    state.tasks.comments(&task_id).map_err(err)
+}
+
+#[tauri::command]
+pub fn task_comment_add(
+    state: State<'_, AppState>,
+    task_id: TaskId,
+    body: String,
+) -> Result<TaskComment, String> {
+    state
+        .tasks
+        .add_comment(&task_id, Author::Human, None, &body)
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn project_docs(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<Vec<DocSummary>, String> {
+    state.docs.list(&project_id).map_err(err)
+}
+
+#[tauri::command]
+pub fn doc_get(state: State<'_, AppState>, id: DocId) -> Result<Doc, String> {
+    state.docs.get(&id).map_err(err)
+}
+
+#[tauri::command]
+pub fn doc_delete(state: State<'_, AppState>, id: DocId) -> Result<(), String> {
+    state.docs.delete(&id).map_err(err)
 }
 
 /// Plugin y setup mirados en el primer repo activo (se retira en el plan 8c).

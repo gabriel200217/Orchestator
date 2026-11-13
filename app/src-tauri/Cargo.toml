@@ -23,6 +23,7 @@ orchestator-pty.workspace = true
 orchestator-agent-generic.workspace = true
 orchestator-agent-claude-code.workspace = true
 orchestator-git.workspace = true
+orchestator-mcp.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

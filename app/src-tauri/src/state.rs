@@ -7,23 +7,27 @@ use orchestator_agent_claude_code::{ClaudeCodeAgent, TomlPricing};
 use orchestator_agent_generic::CommandAgent;
 use orchestator_core::CoreResult;
 use orchestator_core::events::EventBus;
-use orchestator_core::ports::{Clock, SessionRepo, SystemClock};
+use orchestator_core::ports::{Clock, SessionRepo, SystemClock, ToolServer};
 use orchestator_core::registry::AgentRegistry;
 use orchestator_core::services::{
-    DashboardService, GitDeps, GitService, ProjectService, RepoDeps, RepoService, SessionDeps,
-    SessionService, StepDeps, StepService, TaskDeps, TaskService, TelemetryService, ToolService,
+    DashboardService, DocDeps, DocService, GitDeps, GitService, ProjectService, RepoDeps,
+    RepoService, SessionDeps, SessionService, StepDeps, StepService, TaskDeps, TaskService,
+    TelemetryService, ToolService, TrackerDeps, TrackerService,
 };
 use orchestator_git::GitCli;
+use orchestator_mcp::McpServer;
 use orchestator_pty::PortablePtySpawner;
 use orchestator_sqlite::{
-    Db, SqliteActivityRepo, SqliteCommentRepo, SqliteMilestoneRepo, SqliteProjectRepo,
-    SqliteRepoRepo, SqliteSessionPendingRepo, SqliteSessionRepo, SqliteStepRepo, SqliteTaskRepo,
-    SqliteToolCallRepo, SqliteUsageRepo,
+    Db, SqliteActivityRepo, SqliteCommentRepo, SqliteDocRepo, SqliteMilestoneRepo,
+    SqliteProjectRepo, SqliteRepoRepo, SqliteSessionPendingRepo, SqliteSessionRepo, SqliteStepRepo,
+    SqliteTaskRepo, SqliteToolCallRepo, SqliteUsageRepo,
 };
 
 pub const IDLE_MINUTES: i64 = 5;
 pub const DB_FILE: &str = "orchestator.db";
 pub const PRICING_FILE: &str = "pricing.toml";
+/// Carpeta (en los datos de la app) de la configuración MCP de cada sesión.
+pub const MCP_DIR: &str = "mcp";
 
 pub struct AppState {
     pub dashboard: DashboardService,
@@ -35,7 +39,8 @@ pub struct AppState {
     pub events: Arc<EventBus>,
     pub tools: Arc<ToolService>,
     pub git: Arc<GitService>,
-    pub tasks: TaskService,
+    pub tasks: Arc<TaskService>,
+    pub docs: Arc<DocService>,
     pub steps: Arc<StepService>,
 }
 
@@ -53,6 +58,7 @@ impl AppState {
         let step_repo = Arc::new(SqliteStepRepo::new(db.clone()));
         let repo_repo = Arc::new(SqliteRepoRepo::new(db.clone()));
         let comment_repo = Arc::new(SqliteCommentRepo::new(db.clone()));
+        let doc_repo = Arc::new(SqliteDocRepo::new(db.clone()));
         let session_repo = Arc::new(SqliteSessionRepo::new(db));
         session_repo.close_dangling()?;
 
@@ -77,6 +83,38 @@ impl AppState {
         steps.subscribe(&events);
         // `close_dangling` ya cerró las sesiones de la ejecución anterior.
         steps.recover()?;
+        let tasks = Arc::new(TaskService::new(TaskDeps {
+            projects: project_repo.clone(),
+            milestones: milestone_repo,
+            tasks: task_repo.clone(),
+            comments: comment_repo,
+            repos: repo_repo.clone(),
+            clock: clock.clone(),
+            events: events.clone(),
+        }));
+        let docs = Arc::new(DocService::new(DocDeps {
+            projects: project_repo.clone(),
+            docs: doc_repo,
+            repos: repo_repo.clone(),
+            clock: clock.clone(),
+            events: events.clone(),
+        }));
+        let tracker = Arc::new(TrackerService::new(TrackerDeps {
+            tasks: tasks.clone(),
+            docs: docs.clone(),
+            projects: project_repo.clone(),
+            repos: repo_repo.clone(),
+            steps: step_repo.clone(),
+            clock: clock.clone(),
+        }));
+        // Sin servidor, la app funciona igual: las sesiones se abren sin herramientas.
+        let tool_server: Option<Arc<dyn ToolServer>> = match McpServer::start(tracker) {
+            Ok(server) => Some(server),
+            Err(e) => {
+                eprintln!("servidor MCP no disponible: {e}");
+                None
+            }
+        };
         let pricing = Arc::new(TomlPricing::load_or_create(&data_dir.join(PRICING_FILE)));
         let telemetry = Arc::new(TelemetryService::new(
             usage_repo,
@@ -89,7 +127,9 @@ impl AppState {
             ClaudeCodeAgent::default_root().unwrap_or_else(|| data_dir.join("claude-projects"));
         let mut agents = AgentRegistry::new();
         agents.register(Arc::new(CommandAgent::default_shell()))?;
-        agents.register(Arc::new(ClaudeCodeAgent::new(claude_root)))?;
+        let claude = ClaudeCodeAgent::new(claude_root).with_runtime_dir(data_dir.join(MCP_DIR));
+        claude.sweep_runtime_dir();
+        agents.register(Arc::new(claude))?;
         let agents = Arc::new(agents);
         let tools = Arc::new(ToolService::new(
             repo_repo.clone(),
@@ -108,7 +148,7 @@ impl AppState {
             idle: Duration::minutes(IDLE_MINUTES),
             telemetry: telemetry.clone(),
             events: events.clone(),
-            tool_server: None,
+            tool_server,
         });
 
         let repos = RepoService::new(RepoDeps {
@@ -121,15 +161,8 @@ impl AppState {
         });
 
         Ok(Self {
-            tasks: TaskService::new(TaskDeps {
-                projects: project_repo.clone(),
-                milestones: milestone_repo,
-                tasks: task_repo.clone(),
-                comments: comment_repo,
-                repos: repo_repo.clone(),
-                clock: clock.clone(),
-                events: events.clone(),
-            }),
+            tasks,
+            docs,
             dashboard: DashboardService::new(
                 project_repo.clone(),
                 activity_repo,
@@ -210,6 +243,18 @@ mod tests {
             9
         );
         state.git.drain();
+        assert!(state.agents.get("claude-code").unwrap().supports_tools());
+        assert!(state.docs.list(&p.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn init_sweeps_stale_mcp_configs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mcp = dir.path().join(MCP_DIR);
+        std::fs::create_dir_all(&mcp).unwrap();
+        std::fs::write(mcp.join("vieja.json"), "{}").unwrap();
+        let _state = AppState::init(dir.path()).unwrap();
+        assert!(!mcp.join("vieja.json").exists());
     }
 
     #[test]
