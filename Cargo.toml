@@ -30,3 +30,4 @@ tempfile = "3"
 tauri = { version = "2.12", features = [] }
 tauri-plugin-single-instance = "2.5"
 tauri-build = { version = "2.7", features = [] }
+tiny_http = "0.12"
