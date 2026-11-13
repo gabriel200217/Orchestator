@@ -1620,3 +1620,38 @@ pub fn tracker_fx() -> TrackerFx {
         caller,
     }
 }
+
+// ---------------------------------------------------------------- Roles
+
+use crate::domain::{RoleKey, RolePrompt};
+use crate::ports::RolePromptRepo;
+
+#[derive(Default)]
+pub struct InMemoryRolePromptRepo {
+    items: Mutex<Vec<RolePrompt>>,
+}
+
+impl RolePromptRepo for InMemoryRolePromptRepo {
+    fn get(&self, project_id: &ProjectId, role: RoleKey) -> CoreResult<Option<RolePrompt>> {
+        Ok(self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|p| p.project_id == *project_id && p.role == role)
+            .cloned())
+    }
+    fn set(&self, prompt: &RolePrompt) -> CoreResult<()> {
+        let mut items = self.items.lock().unwrap();
+        items.retain(|p| !(p.project_id == prompt.project_id && p.role == prompt.role));
+        items.push(prompt.clone());
+        Ok(())
+    }
+    fn delete(&self, project_id: &ProjectId, role: RoleKey) -> CoreResult<()> {
+        self.items
+            .lock()
+            .unwrap()
+            .retain(|p| !(p.project_id == *project_id && p.role == role));
+        Ok(())
+    }
+}
