@@ -23,6 +23,9 @@ export function TaskRow({ task, tasks, milestones, repos, first, last, run }: Pr
       <div className="row">
         <button className="link task-title" onClick={() => setEditing((v) => !v)}>{task.title}</button>
         {task.repoId && multiRepo(repos) && <span className="chip" title="Repo">{repoName(repos, task.repoId)}</span>}
+        {task.commentCount > 0 && (
+          <span className="chip" title={`${task.commentCount} comentario(s)`}>💬 {task.commentCount}</span>
+        )}
         {task.blockedBy.length > 0 && <span title={`Bloqueada por: ${titles.join(", ")}`}>🔒</span>}
         {task.assignee && <span className="chip" title={task.assignee === "agent" ? "Agente" : "Humano"}>{task.assignee === "agent" ? "🤖" : "👤"}</span>}
         <span className="spacer" />

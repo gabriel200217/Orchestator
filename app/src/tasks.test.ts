@@ -6,6 +6,7 @@ function task(id: string, status: TaskStatus = "backlog", milestoneId: string | 
   return {
     id, projectId: "p", milestoneId, title: id, body: "", status, assignee: null,
     position: 0, createdAt: "", doneAt: null, dependsOn, blockedBy: [], repoId: null,
+    origin: "manual", createdBySession: null, commentCount: 0,
   };
 }
 function milestone(id: string): MilestoneView {

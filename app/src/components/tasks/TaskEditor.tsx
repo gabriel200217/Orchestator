@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { api } from "../../api";
+import { originText } from "../../docs";
 import { activeRepos, multiRepo, repoName } from "../../repos";
 import { wouldCycle } from "../../tasks";
 import type { Assignee, MilestoneView, RepoDto, TaskView } from "../../types";
+import { TaskComments } from "./TaskComments";
 
 interface Props {
   task: TaskView;
@@ -21,6 +23,7 @@ export function TaskEditor({ task, tasks, milestones, repos, run, onClose }: Pro
   const [repoId, setRepoId] = useState(task.repoId ?? "");
   const active = activeRepos(repos);
   const archivedRepo = task.repoId !== null && !active.some((r) => r.id === task.repoId);
+  const origin = originText(task.origin, task.createdAt);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const candidates = tasks.filter((t) => t.id !== task.id && !task.dependsOn.includes(t.id));
 
@@ -41,6 +44,7 @@ export function TaskEditor({ task, tasks, milestones, repos, run, onClose }: Pro
   return (
     <div className="task-editor">
       <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Título" />
+      {origin && <span className="muted origin" title={`Sesión ${task.createdBySession ?? "?"}`}>{origin}</span>}
       <textarea rows={5} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Descripción y criterios de aceptación" />
       <div className="row">
         <label>
@@ -101,6 +105,7 @@ export function TaskEditor({ task, tasks, milestones, repos, run, onClose }: Pro
           </select>
         )}
       </div>
+      <TaskComments taskId={task.id} />
       <div className="row">
         <button className="primary" onClick={save}>Guardar</button>
         <button onClick={onClose}>Cancelar</button>

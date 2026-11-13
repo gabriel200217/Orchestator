@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, onStepsChanged, onTasksChanged, onUsage } from "./api";
+import { api, onDocsChanged, onStepsChanged, onTasksChanged, onUsage } from "./api";
 import { Dashboard } from "./components/dashboard/Dashboard";
 import { Splitter } from "./components/Splitter";
 import { clampSplit, defaultSplit } from "./layout";
@@ -110,11 +110,12 @@ function Shell() {
     };
   }, [qc]);
 
-  // Cambios de tareas (desde la UI o, en el futuro, desde agentes).
+  // Cambios de tareas y comentarios (desde la UI o desde agentes).
   useEffect(() => {
     const unlisten = onTasksChanged((e) => {
       qc.invalidateQueries({ queryKey: ["tasks", e.projectId] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["comments"] });
     });
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});
@@ -125,6 +126,17 @@ function Shell() {
   useEffect(() => {
     const unlisten = onStepsChanged((e) => {
       qc.invalidateQueries({ queryKey: ["steps", e.projectId] });
+    });
+    return () => {
+      unlisten.then((stop) => stop()).catch(() => {});
+    };
+  }, [qc]);
+
+  // Documentos creados o cambiados (normalmente por agentes, vía MCP).
+  useEffect(() => {
+    const unlisten = onDocsChanged((e) => {
+      qc.invalidateQueries({ queryKey: ["docs", e.projectId] });
+      qc.invalidateQueries({ queryKey: ["doc"] });
     });
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});
