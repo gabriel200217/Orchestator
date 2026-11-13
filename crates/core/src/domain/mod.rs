@@ -1,5 +1,6 @@
 mod comments;
 mod dashboard;
+mod docs;
 mod git;
 mod ids;
 pub mod periods;
@@ -13,6 +14,7 @@ mod usage;
 
 pub use comments::*;
 pub use dashboard::*;
+pub use docs::*;
 pub use git::*;
 pub use ids::*;
 pub use project::*;

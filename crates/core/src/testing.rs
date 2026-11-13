@@ -1402,3 +1402,61 @@ pub fn seed_project(
     let repo = seed_repo(repos, project.id, "", path);
     (project, repo)
 }
+
+// ---------------------------------------------------------------- Documentos
+
+use crate::domain::{Doc, DocId, DocSummary};
+use crate::ports::DocRepo;
+
+#[derive(Default)]
+pub struct InMemoryDocRepo {
+    items: Mutex<Vec<Doc>>,
+}
+
+impl DocRepo for InMemoryDocRepo {
+    fn insert(&self, d: &Doc) -> CoreResult<()> {
+        self.items.lock().unwrap().push(d.clone());
+        Ok(())
+    }
+    fn update(&self, d: &Doc) -> CoreResult<()> {
+        let mut items = self.items.lock().unwrap();
+        let slot = items
+            .iter_mut()
+            .find(|x| x.id == d.id)
+            .ok_or_else(|| CoreError::NotFound(format!("documento {}", d.id)))?;
+        *slot = d.clone();
+        Ok(())
+    }
+    fn get(&self, id: &DocId) -> CoreResult<Option<Doc>> {
+        Ok(self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|d| d.id == *id)
+            .cloned())
+    }
+    fn list_for_project(&self, project_id: &ProjectId) -> CoreResult<Vec<DocSummary>> {
+        let mut out: Vec<DocSummary> = self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|d| d.project_id == *project_id)
+            .map(Doc::summary)
+            .collect();
+        // Como `ORDER BY updated_at DESC, rowid DESC`.
+        out.reverse();
+        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        Ok(out)
+    }
+    fn delete(&self, id: &DocId) -> CoreResult<()> {
+        let mut items = self.items.lock().unwrap();
+        let before = items.len();
+        items.retain(|d| d.id != *id);
+        if items.len() == before {
+            return Err(CoreError::NotFound(format!("documento {id}")));
+        }
+        Ok(())
+    }
+}

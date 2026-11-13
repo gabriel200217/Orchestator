@@ -2,6 +2,7 @@
 mod activity;
 mod comments;
 mod db;
+mod docs;
 mod pending;
 mod projects;
 mod repos;
@@ -15,6 +16,7 @@ mod usage;
 pub use activity::SqliteActivityRepo;
 pub use comments::SqliteCommentRepo;
 pub use db::{Db, latest_version, migrate_to};
+pub use docs::SqliteDocRepo;
 pub use pending::SqliteSessionPendingRepo;
 pub use projects::SqliteProjectRepo;
 pub use repos::SqliteRepoRepo;

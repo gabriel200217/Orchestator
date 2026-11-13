@@ -1,6 +1,7 @@
 mod agent;
 mod clock;
 mod comments;
+mod docs;
 mod pricing;
 mod repos;
 mod steps;
@@ -11,6 +12,7 @@ mod vcs;
 pub use agent::*;
 pub use clock::*;
 pub use comments::*;
+pub use docs::*;
 pub use pricing::*;
 pub use repos::*;
 pub use steps::*;
