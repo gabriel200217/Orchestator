@@ -1,15 +1,13 @@
 use std::sync::Arc;
 
 use chrono::Local;
-use orchestator_agent_claude_code::{
-    SkillsStatus, default_claude_home, skills_status as detect_skills,
-};
 use orchestator_core::CoreError;
 use orchestator_core::domain::{
     ArchiveImpact, Author, Dashboard, Doc, DocId, DocSummary, GitReport, LaunchPlan, Milestone,
     MilestoneId, MilestonePatch, NewMilestone, NewProject, NewRepo, NewTask, Project, ProjectId,
-    ProjectPipeline, ProjectTasks, Repo, RepoId, Session, SessionGit, SessionId, Step, StepId,
-    Task, TaskComment, TaskId, TaskPatch, TaskStatus, TimeTotals, ToolStats, UsageTotals,
+    ProjectPipeline, ProjectTasks, Repo, RepoId, RoleKey, RoleView, Session, SessionGit, SessionId,
+    Step, StepId, Task, TaskComment, TaskId, TaskPatch, TaskStatus, TimeTotals, ToolStats,
+    UsageTotals,
 };
 use orchestator_core::ports::{AgentInfo, PtySize};
 use orchestator_core::services::{Direction, LaunchOptions};
@@ -156,6 +154,11 @@ pub fn session_start(
     rows: u16,
     on_event: Channel<TermEvent>,
 ) -> Result<Session, String> {
+    // El rol sale del paso; al continuar, `SessionService` usa el de la sesión original.
+    let role = match (resume_from, step_id) {
+        (None, Some(id)) => state.steps.role_of(&id).map_err(err)?,
+        _ => None,
+    };
     let sink = Arc::new(ChannelSink::new(on_event));
     state
         .sessions
@@ -167,7 +170,7 @@ pub fn session_start(
                 prompt,
                 step_id,
                 repo_id,
-                role: None,
+                role,
             },
             PtySize { cols, rows },
             sink,
@@ -447,30 +450,31 @@ pub fn doc_delete(state: State<'_, AppState>, id: DocId) -> Result<(), String> {
     state.docs.delete(&id).map_err(err)
 }
 
-/// Plugin y setup mirados en el primer repo activo (se retira en el plan 8c).
-fn project_skills(state: &AppState, project_id: &ProjectId) -> Result<SkillsStatus, String> {
-    state.projects.get(project_id).map_err(err)?;
-    let Some(first) = state
-        .repos
-        .list(project_id, false)
-        .map_err(err)?
-        .into_iter()
-        .next()
-    else {
-        return Ok(SkillsStatus {
-            plugin: false,
-            setup: false,
-        });
-    };
-    Ok(detect_skills(default_claude_home().as_deref(), &first.path))
+#[tauri::command]
+pub fn project_roles(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+) -> Result<Vec<RoleView>, String> {
+    state.roles.list(&project_id).map_err(err)
 }
 
 #[tauri::command]
-pub fn skills_status(
+pub fn role_set(
     state: State<'_, AppState>,
     project_id: ProjectId,
-) -> Result<SkillsStatus, String> {
-    project_skills(&state, &project_id)
+    role: RoleKey,
+    body: String,
+) -> Result<RoleView, String> {
+    state.roles.set_body(&project_id, role, &body).map_err(err)
+}
+
+#[tauri::command]
+pub fn role_reset(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    role: RoleKey,
+) -> Result<RoleView, String> {
+    state.roles.reset(&project_id, role).map_err(err)
 }
 
 #[tauri::command]

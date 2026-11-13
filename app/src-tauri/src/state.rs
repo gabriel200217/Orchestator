@@ -26,8 +26,10 @@ use orchestator_sqlite::{
 pub const IDLE_MINUTES: i64 = 5;
 pub const DB_FILE: &str = "orchestator.db";
 pub const PRICING_FILE: &str = "pricing.toml";
-/// Carpeta (en los datos de la app) de la configuración MCP de cada sesión.
-pub const MCP_DIR: &str = "mcp";
+/// Carpeta (en los datos de la app) de los archivos de cada sesión: MCP y rol.
+pub const RUNTIME_DIR: &str = "runtime";
+/// Carpeta de esos archivos hasta el plan 8c-1; se borra al arrancar.
+pub const LEGACY_MCP_DIR: &str = "mcp";
 
 pub struct AppState {
     pub dashboard: DashboardService,
@@ -41,6 +43,7 @@ pub struct AppState {
     pub git: Arc<GitService>,
     pub tasks: Arc<TaskService>,
     pub docs: Arc<DocService>,
+    pub roles: Arc<RoleService>,
     pub steps: Arc<StepService>,
 }
 
@@ -133,8 +136,9 @@ impl AppState {
             ClaudeCodeAgent::default_root().unwrap_or_else(|| data_dir.join("claude-projects"));
         let mut agents = AgentRegistry::new();
         agents.register(Arc::new(CommandAgent::default_shell()))?;
-        let claude = ClaudeCodeAgent::new(claude_root).with_runtime_dir(data_dir.join(MCP_DIR));
+        let claude = ClaudeCodeAgent::new(claude_root).with_runtime_dir(data_dir.join(RUNTIME_DIR));
         claude.sweep_runtime_dir();
+        let _ = std::fs::remove_dir_all(data_dir.join(LEGACY_MCP_DIR));
         agents.register(Arc::new(claude))?;
         let agents = Arc::new(agents);
         let tools = Arc::new(ToolService::new(
@@ -155,7 +159,7 @@ impl AppState {
             telemetry: telemetry.clone(),
             events: events.clone(),
             tool_server,
-            roles,
+            roles: roles.clone(),
         });
 
         let repos = RepoService::new(RepoDeps {
@@ -170,6 +174,7 @@ impl AppState {
         Ok(Self {
             tasks,
             docs,
+            roles,
             dashboard: DashboardService::new(
                 project_repo.clone(),
                 activity_repo,
@@ -244,16 +249,24 @@ mod tests {
         state.git.drain();
         assert!(state.agents.get("claude-code").unwrap().supports_tools());
         assert!(state.docs.list(&p.id).unwrap().is_empty());
+        assert!(state.agents.get("claude-code").unwrap().supports_roles());
+        assert_eq!(state.roles.list(&p.id).unwrap().len(), 8);
     }
 
     #[test]
-    fn init_sweeps_stale_mcp_configs() {
+    fn init_sweeps_stale_session_files_and_the_legacy_mcp_dir() {
         let dir = tempfile::tempdir().unwrap();
-        let mcp = dir.path().join(MCP_DIR);
-        std::fs::create_dir_all(&mcp).unwrap();
-        std::fs::write(mcp.join("vieja.json"), "{}").unwrap();
+        let runtime = dir.path().join(RUNTIME_DIR);
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(runtime.join("vieja.json"), "{}").unwrap();
+        std::fs::write(runtime.join("vieja.md"), "rol").unwrap();
+        let legacy = dir.path().join(LEGACY_MCP_DIR);
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("x.json"), "{}").unwrap();
         let _state = AppState::init(dir.path()).unwrap();
-        assert!(!mcp.join("vieja.json").exists());
+        assert!(!runtime.join("vieja.json").exists());
+        assert!(!runtime.join("vieja.md").exists());
+        assert!(!legacy.exists());
     }
 
     #[test]
