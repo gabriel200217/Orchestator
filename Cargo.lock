@@ -2428,6 +2428,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "orchestator-mcp"
+version = "0.1.0"
+dependencies = [
+ "orchestator-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orchestator-pty"
 version = "0.1.0"
 dependencies = [
