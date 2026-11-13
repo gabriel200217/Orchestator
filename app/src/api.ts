@@ -20,10 +20,11 @@ import type {
   ProjectPipeline,
   ProjectTasks,
   Repo,
+  RoleKey,
+  RoleView,
   Session,
   SessionGit,
   SessionRow,
-  SkillsStatus,
   Step,
   StepsEvent,
   Task,
@@ -106,7 +107,9 @@ export const api = {
   markStepDone: (id: string) => invoke<Step>("step_mark_done", { id }),
   skipStep: (id: string) => invoke<Step>("step_skip", { id }),
   unskipStep: (id: string) => invoke<Step>("step_unskip", { id }),
-  skillsStatus: (projectId: string) => invoke<SkillsStatus>("skills_status", { projectId }),
+  projectRoles: (projectId: string) => invoke<RoleView[]>("project_roles", { projectId }),
+  setRole: (projectId: string, role: RoleKey, body: string) => invoke<RoleView>("role_set", { projectId, role, body }),
+  resetRole: (projectId: string, role: RoleKey) => invoke<RoleView>("role_reset", { projectId, role }),
 };
 
 export function onUsage(handler: (e: UsageEvent) => void): Promise<UnlistenFn> {

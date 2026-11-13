@@ -1,25 +1,31 @@
 import { useState } from "react";
 import { api } from "../../api";
-import { blockedTitle, STEP_LABEL, stepActions } from "../../pipeline";
+import { blockedTitle, roleChip, STEP_LABEL, stepActions } from "../../pipeline";
 import { activeRepos, multiRepo, repoName } from "../../repos";
-import type { RepoDto, StepView } from "../../types";
+import type { RepoDto, RoleView, StepView } from "../../types";
+import { RoleEditor } from "./RoleEditor";
 
 interface Props {
+  projectId: string;
   step: StepView;
   steps: StepView[];
   repos: RepoDto[];
+  roles: RoleView[];
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   onLaunch: (step: StepView) => void;
 }
 
-export function StepRow({ step, steps, repos, run, onLaunch }: Props) {
+export function StepRow({ projectId, step, steps, repos, roles, run, onLaunch }: Props) {
   const [editing, setEditing] = useState(false);
+  const [editingRole, setEditingRole] = useState(false);
   const [draft, setDraft] = useState(step.prompt);
   const blocked = blockedTitle(step, steps);
   const actions = stepActions(step.status);
   const active = activeRepos(repos);
   // Pasos hechos o saltados conservan un repo ya archivado.
   const archivedRepo = step.repoId !== null && !active.some((r) => r.id === step.repoId);
+  const chip = roleChip(step, roles);
+  const role = roles.find((r) => r.key === step.role) ?? null;
   return (
     <li className={`step-row status-${step.status}`}>
       <div className="row">
@@ -39,7 +45,13 @@ export function StepRow({ step, steps, repos, run, onLaunch }: Props) {
           </select>
         )}
         <span className="chip">{STEP_LABEL[step.status]}</span>
-        <code className="step-prompt">{step.prompt}</code>
+        {chip && (
+          <span className="chip" title={`Rol: ${chip.title}`}>
+            {chip.title}
+            {chip.customized ? " · editado" : ""}
+          </span>
+        )}
+        <span className="muted step-prompt" title={step.prompt}>{step.prompt}</span>
         <span className="spacer" />
         {actions.includes("launch") && (
           <button className="primary" disabled={blocked !== null} onClick={() => onLaunch(step)}>Lanzar</button>
@@ -60,6 +72,7 @@ export function StepRow({ step, steps, repos, run, onLaunch }: Props) {
             Editar prompt
           </button>
         )}
+        {role && <button onClick={() => setEditingRole((v) => !v)}>Editar rol</button>}
       </div>
       {editing && (
         <form
@@ -74,6 +87,7 @@ export function StepRow({ step, steps, repos, run, onLaunch }: Props) {
           <button type="button" onClick={() => setEditing(false)}>Cancelar</button>
         </form>
       )}
+      {editingRole && role && <RoleEditor projectId={projectId} role={role} onClose={() => setEditingRole(false)} />}
     </li>
   );
 }
