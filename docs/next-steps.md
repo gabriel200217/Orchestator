@@ -52,9 +52,8 @@ Estado al 2026-11-13:
   Falta la verificación a mano (pruebas 49–56 de la sección 1).
   Spec: `docs/superpowers/specs/2026-11-12-orchestator-plan8c1-mcp-tracker-design.md`.
   Plan (13 tasks): `docs/superpowers/plans/2026-11-12-orchestator-plan8c1-mcp-tracker.md`.
-- Plan 8c-2 (roles propios): mergeado en `master` el 2026-11-13 (`0b47fe6`), sin push (8 tasks, un
-  commit cada una). Cada paso del pipeline lanza Claude Code con
-  uno de 8 roles en español adaptados de mattpocock/skills (MIT), inyectado con
+- Plan 8c-2 (roles propios): mergeado en `master` y `origin/master` el 2026-11-13 (`0b47fe6`;
+  8 tasks, un commit cada una). Cada paso del pipeline lanza Claude Code con uno de 8 roles en español adaptados de mattpocock/skills (MIT), inyectado con
   `--append-system-prompt-file` desde `<datos>/runtime/<sesión>.md`. Las instrucciones de cada rol
   se editan por proyecto ("Editar rol"). El pipeline pasa a 8 pasos sin `setup` (migración 012) y
   se retiran la detección y el aviso del plugin. Falta la verificación a mano (pruebas 57–66).
@@ -63,9 +62,8 @@ Estado al 2026-11-13:
 
 ## 0. Retomar aquí
 
-1. Planes 1–8c-1 en `origin/master` (el 8c-1, `05869ec`; la rama `plan8c1-mcp` ya no existe).
-   El 8c-2 está mergeado en `master` local (`0b47fe6`), sin push; la rama `plan8c2-roles` ya no
-   existe. Merge y push solo cuando el usuario lo pida.
+1. Planes 1–8c-2 en `origin/master` (el 8c-1, `05869ec`; el 8c-2, `0b47fe6`; las ramas
+   `plan8c1-mcp` y `plan8c2-roles` ya no existen). Merge y push solo cuando el usuario lo pida.
 2. Pendiente, en paralelo: **verificar a mano el 8b** (pruebas 37–48) y el **8c-1** (49–56) de la
    sección 1 y arreglar lo que falle.
 3. Siguiente: **verificar a mano el 8c-2** con las pruebas 57–66 de la sección 1 y arreglar lo
