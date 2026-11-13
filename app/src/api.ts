@@ -4,6 +4,9 @@ import type {
   AgentInfo,
   ArchiveImpact,
   Dashboard,
+  Doc,
+  DocSummary,
+  DocsEvent,
   GitReport,
   LaunchPlan,
   Milestone,
@@ -24,6 +27,7 @@ import type {
   Step,
   StepsEvent,
   Task,
+  TaskComment,
   TaskPatch,
   TaskStatus,
   TasksEvent,
@@ -38,6 +42,7 @@ import type {
 export const USAGE_EVENT = "usage://recorded";
 export const TASKS_EVENT = "tasks://changed";
 export const STEPS_EVENT = "steps://changed";
+export const DOCS_EVENT = "docs://changed";
 
 export const api = {
   listProjects: (includeArchived = false) => invoke<ProjectDto[]>("project_list", { includeArchived }),
@@ -88,6 +93,11 @@ export const api = {
   deleteTask: (id: string) => invoke<void>("task_delete", { id }),
   addDep: (taskId: string, blockedBy: string) => invoke<void>("task_dep_add", { taskId, blockedBy }),
   removeDep: (taskId: string, blockedBy: string) => invoke<void>("task_dep_remove", { taskId, blockedBy }),
+  taskComments: (taskId: string) => invoke<TaskComment[]>("task_comments", { taskId }),
+  addTaskComment: (taskId: string, body: string) => invoke<TaskComment>("task_comment_add", { taskId, body }),
+  projectDocs: (projectId: string) => invoke<DocSummary[]>("project_docs", { projectId }),
+  getDoc: (id: string) => invoke<Doc>("doc_get", { id }),
+  deleteDoc: (id: string) => invoke<void>("doc_delete", { id }),
   stepsPipeline: (projectId: string) => invoke<ProjectPipeline>("steps_pipeline", { projectId }),
   createDefaultPipeline: (projectId: string) => invoke<ProjectPipeline>("steps_create_default", { projectId }),
   prepareLaunch: (id: string) => invoke<LaunchPlan>("step_prepare_launch", { id }),
@@ -109,4 +119,8 @@ export function onTasksChanged(handler: (e: TasksEvent) => void): Promise<Unlist
 
 export function onStepsChanged(handler: (e: StepsEvent) => void): Promise<UnlistenFn> {
   return listen<StepsEvent>(STEPS_EVENT, (event) => handler(event.payload));
+}
+
+export function onDocsChanged(handler: (e: DocsEvent) => void): Promise<UnlistenFn> {
+  return listen<DocsEvent>(DOCS_EVENT, (event) => handler(event.payload));
 }

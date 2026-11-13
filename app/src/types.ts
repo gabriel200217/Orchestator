@@ -180,6 +180,7 @@ export interface GitReport {
 }
 export type TaskStatus = "backlog" | "needs_info" | "ready" | "in_progress" | "review" | "done" | "wontfix";
 export type Assignee = "agent" | "human";
+export type TaskOrigin = "manual" | "agent";
 export interface Progress {
   done: number;
   counted: number;
@@ -208,10 +209,14 @@ export interface Task {
   doneAt: string | null;
   /** null = todo el proyecto. */
   repoId: string | null;
+  origin: TaskOrigin;
+  /** Sesión del agente que la creó. */
+  createdBySession: string | null;
 }
 export interface TaskView extends Task {
   dependsOn: string[];
   blockedBy: string[];
+  commentCount: number;
 }
 export interface ProjectTasks {
   milestones: MilestoneView[];
@@ -282,5 +287,31 @@ export interface SkillsStatus {
   setup: boolean;
 }
 export interface StepsEvent {
+  projectId: string;
+}
+export type Author = "human" | "agent";
+export interface TaskComment {
+  id: string;
+  taskId: string;
+  author: Author;
+  sessionId: string | null;
+  body: string;
+  createdAt: string;
+}
+export interface DocSummary {
+  id: string;
+  /** null = todo el proyecto. */
+  repoId: string | null;
+  title: string;
+  /** Sesión que lo creó; null = una persona. */
+  sessionId: string | null;
+  updatedAt: string;
+}
+export interface Doc extends DocSummary {
+  projectId: string;
+  body: string;
+  createdAt: string;
+}
+export interface DocsEvent {
   projectId: string;
 }

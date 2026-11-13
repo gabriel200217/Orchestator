@@ -77,7 +77,7 @@ impl ProjectRepo for InMemoryProjectRepo {
 
 /// Agente que devuelve siempre `program` sin tocar el sistema de archivos.
 /// Sus argumentos reflejan el `LaunchCtx`:
-/// `[--add-dir <d>]… --session <id> [--resume <prev>] [--prompt <p>]`.
+/// `[--add-dir <d>]… [--mcp <token>] --session <id> [--resume <prev>] [--prompt <p>]`.
 pub struct StaticAgent {
     pub id: String,
     pub program: String,
@@ -85,6 +85,8 @@ pub struct StaticAgent {
     telemetry: Option<FakeTelemetry>,
     /// Sesiones sin conversación guardada (como un transcript que nunca se creó).
     empty: Arc<Mutex<HashSet<SessionId>>>,
+    tools: bool,
+    cleanups: Arc<Mutex<Vec<SessionId>>>,
 }
 
 impl StaticAgent {
@@ -95,6 +97,8 @@ impl StaticAgent {
             resumable: false,
             telemetry: None,
             empty: Arc::default(),
+            tools: false,
+            cleanups: Arc::default(),
         }
     }
 
@@ -113,6 +117,13 @@ impl StaticAgent {
         self.telemetry = Some(telemetry);
         self
     }
+
+    /// Acepta el servidor de herramientas; anota en `cleanups` cada limpieza.
+    pub fn with_tools(mut self, cleanups: Arc<Mutex<Vec<SessionId>>>) -> Self {
+        self.tools = true;
+        self.cleanups = cleanups;
+        self
+    }
 }
 
 impl AgentAdapter for StaticAgent {
@@ -126,6 +137,9 @@ impl AgentAdapter for StaticAgent {
         let mut args = Vec::new();
         for d in &ctx.extra_dirs {
             args.extend(["--add-dir".to_string(), d.to_string_lossy().into_owned()]);
+        }
+        if let Some(t) = &ctx.tools {
+            args.extend(["--mcp".to_string(), t.token.clone()]);
         }
         args.extend(["--session".to_string(), ctx.session_id.to_string()]);
         if let Some(prev) = ctx.resume_from {
@@ -152,6 +166,12 @@ impl AgentAdapter for StaticAgent {
     }
     fn has_telemetry(&self) -> bool {
         self.telemetry.is_some()
+    }
+    fn supports_tools(&self) -> bool {
+        self.tools
+    }
+    fn cleanup(&self, session_id: SessionId) {
+        self.cleanups.lock().unwrap().push(session_id);
     }
 }
 
@@ -862,16 +882,20 @@ mod git_fake_tests {
         );
     }
 }
-use crate::domain::{Milestone, MilestoneId, Progress, Task, TaskDep, TaskId, progress};
-use crate::ports::{MilestoneRepo, TaskRepo};
+use crate::domain::{
+    Milestone, MilestoneId, Progress, Task, TaskComment, TaskDep, TaskId, progress,
+};
+use crate::ports::{CommentRepo, MilestoneRepo, TaskRepo};
 
 /// Hitos, tareas y dependencias en memoria; imita las FK de SQLite
-/// (borrar un hito deja sus tareas sin hito; borrar una tarea borra sus dependencias).
+/// (borrar un hito deja sus tareas sin hito; borrar una tarea borra sus dependencias
+/// y sus comentarios).
 #[derive(Default)]
 pub struct InMemoryTaskStore {
     milestones: Mutex<Vec<Milestone>>,
     tasks: Mutex<Vec<Task>>,
     deps: Mutex<Vec<TaskDep>>,
+    comments: Mutex<Vec<TaskComment>>,
 }
 
 impl MilestoneRepo for InMemoryTaskStore {
@@ -950,6 +974,7 @@ impl TaskRepo for InMemoryTaskStore {
             .lock()
             .unwrap()
             .retain(|d| d.task_id != *id && d.blocked_by != *id);
+        self.comments.lock().unwrap().retain(|c| c.task_id != *id);
         Ok(())
     }
     fn get(&self, id: &TaskId) -> CoreResult<Option<Task>> {
@@ -1040,6 +1065,42 @@ impl TaskRepo for InMemoryTaskStore {
             .into_iter()
             .map(|(pid, ts)| (pid, progress(ts)))
             .collect())
+    }
+}
+
+impl CommentRepo for InMemoryTaskStore {
+    fn add(&self, c: &TaskComment) -> CoreResult<()> {
+        self.comments.lock().unwrap().push(c.clone());
+        Ok(())
+    }
+    fn list_for_task(&self, task_id: &TaskId) -> CoreResult<Vec<TaskComment>> {
+        let mut out: Vec<TaskComment> = self
+            .comments
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.task_id == *task_id)
+            .cloned()
+            .collect();
+        out.sort_by_key(|c| c.created_at);
+        Ok(out)
+    }
+    fn counts_for_project(&self, project_id: &ProjectId) -> CoreResult<HashMap<TaskId, usize>> {
+        let ids: HashSet<TaskId> = self
+            .tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.project_id == *project_id)
+            .map(|t| t.id)
+            .collect();
+        let mut out = HashMap::new();
+        for c in self.comments.lock().unwrap().iter() {
+            if ids.contains(&c.task_id) {
+                *out.entry(c.task_id).or_insert(0) += 1;
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -1360,4 +1421,202 @@ pub fn seed_project(
     projects.insert(&project).unwrap();
     let repo = seed_repo(repos, project.id, "", path);
     (project, repo)
+}
+
+// ---------------------------------------------------------------- Documentos
+
+use crate::domain::{Doc, DocId, DocSummary};
+use crate::ports::DocRepo;
+
+#[derive(Default)]
+pub struct InMemoryDocRepo {
+    items: Mutex<Vec<Doc>>,
+}
+
+impl DocRepo for InMemoryDocRepo {
+    fn insert(&self, d: &Doc) -> CoreResult<()> {
+        self.items.lock().unwrap().push(d.clone());
+        Ok(())
+    }
+    fn update(&self, d: &Doc) -> CoreResult<()> {
+        let mut items = self.items.lock().unwrap();
+        let slot = items
+            .iter_mut()
+            .find(|x| x.id == d.id)
+            .ok_or_else(|| CoreError::NotFound(format!("documento {}", d.id)))?;
+        *slot = d.clone();
+        Ok(())
+    }
+    fn get(&self, id: &DocId) -> CoreResult<Option<Doc>> {
+        Ok(self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|d| d.id == *id)
+            .cloned())
+    }
+    fn list_for_project(&self, project_id: &ProjectId) -> CoreResult<Vec<DocSummary>> {
+        let mut out: Vec<DocSummary> = self
+            .items
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|d| d.project_id == *project_id)
+            .map(Doc::summary)
+            .collect();
+        // Como `ORDER BY updated_at DESC, rowid DESC`.
+        out.reverse();
+        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        Ok(out)
+    }
+    fn delete(&self, id: &DocId) -> CoreResult<()> {
+        let mut items = self.items.lock().unwrap();
+        let before = items.len();
+        items.retain(|d| d.id != *id);
+        if items.len() == before {
+            return Err(CoreError::NotFound(format!("documento {id}")));
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------- Servidor de herramientas
+
+use crate::ports::{AgentCaller, ToolGrant, ToolServer};
+
+/// Anota los permisos que da y los que revoca. Token: `tok-<session_id>`.
+#[derive(Default)]
+pub struct FakeToolServer {
+    grants: Mutex<Vec<AgentCaller>>,
+    revoked: Mutex<Vec<SessionId>>,
+    fail_next: AtomicBool,
+}
+
+impl FakeToolServer {
+    pub fn grants(&self) -> Vec<AgentCaller> {
+        self.grants.lock().unwrap().clone()
+    }
+    pub fn revoked(&self) -> Vec<SessionId> {
+        self.revoked.lock().unwrap().clone()
+    }
+    pub fn fail_next(&self) {
+        self.fail_next.store(true, Ordering::SeqCst);
+    }
+}
+
+impl ToolServer for FakeToolServer {
+    fn grant(&self, caller: AgentCaller) -> CoreResult<ToolGrant> {
+        if self.fail_next.swap(false, Ordering::SeqCst) {
+            return Err(CoreError::Agent("grant falló (fake)".into()));
+        }
+        let token = format!("tok-{}", caller.session_id);
+        self.grants.lock().unwrap().push(caller);
+        Ok(ToolGrant {
+            name: "orchestator".into(),
+            url: "http://fake/mcp".into(),
+            token,
+        })
+    }
+    fn revoke(&self, session_id: &SessionId) {
+        self.revoked.lock().unwrap().push(*session_id);
+    }
+}
+
+// ---------------------------------------------------------------- Tracker
+
+use crate::services::{DocDeps, DocService, TaskDeps, TaskService, TrackerDeps, TrackerService};
+
+/// Proyecto "Demo" con repos `back` y `front`, servicios en memoria y una sesión en `back`.
+pub struct TrackerFx {
+    pub tracker: Arc<TrackerService>,
+    pub tasks: Arc<TaskService>,
+    pub docs: Arc<DocService>,
+    pub projects: Arc<InMemoryProjectRepo>,
+    pub repos: Arc<InMemoryRepoRepo>,
+    pub steps: Arc<InMemoryStepRepo>,
+    pub log: EventLog,
+    pub project: Project,
+    pub back: Repo,
+    pub front: Repo,
+    pub caller: AgentCaller,
+}
+
+pub fn tracker_fx() -> TrackerFx {
+    let now: DateTime<Utc> = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+    let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(now));
+    let projects = Arc::new(InMemoryProjectRepo::default());
+    let project = Project::create(
+        crate::domain::NewProject {
+            name: "Demo".into(),
+            path: std::env::temp_dir().join("tracker-back"),
+            default_agent: "shell".into(),
+            tags: vec![],
+        },
+        now,
+    )
+    .unwrap();
+    projects.insert(&project).unwrap();
+    let repos = Arc::new(InMemoryRepoRepo::default());
+    let back = seed_repo(
+        repos.as_ref(),
+        project.id,
+        "back",
+        std::env::temp_dir().join("tracker-back"),
+    );
+    let front = seed_repo(
+        repos.as_ref(),
+        project.id,
+        "front",
+        std::env::temp_dir().join("tracker-front"),
+    );
+    let events = Arc::new(EventBus::new());
+    let log = EventLog::default();
+    log.attach(&events);
+    let store = Arc::new(InMemoryTaskStore::default());
+    let tasks = Arc::new(TaskService::new(TaskDeps {
+        projects: projects.clone(),
+        milestones: store.clone(),
+        tasks: store.clone(),
+        comments: store,
+        repos: repos.clone(),
+        clock: clock.clone(),
+        events: events.clone(),
+    }));
+    let docs = Arc::new(DocService::new(DocDeps {
+        projects: projects.clone(),
+        docs: Arc::new(InMemoryDocRepo::default()),
+        repos: repos.clone(),
+        clock: clock.clone(),
+        events,
+    }));
+    let steps = Arc::new(InMemoryStepRepo::default());
+    let tracker = Arc::new(TrackerService::new(TrackerDeps {
+        tasks: tasks.clone(),
+        docs: docs.clone(),
+        projects: projects.clone(),
+        repos: repos.clone(),
+        steps: steps.clone(),
+        clock,
+    }));
+    let caller = AgentCaller {
+        session_id: SessionId::new(),
+        project_id: project.id,
+        repo_id: Some(back.id),
+        all_repos: false,
+        step_id: None,
+    };
+    TrackerFx {
+        tracker,
+        tasks,
+        docs,
+        projects,
+        repos,
+        steps,
+        log,
+        project,
+        back,
+        front,
+        caller,
+    }
 }

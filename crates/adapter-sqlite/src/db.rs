@@ -28,6 +28,7 @@ const MIGRATIONS: &[Migration] = &[
         crate::repos::backfill_009,
     ),
     Migration::Sql(include_str!("../migrations/010_drop_project_path.sql")),
+    Migration::Sql(include_str!("../migrations/011_tracker.sql")),
 ];
 
 pub struct Db {

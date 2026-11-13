@@ -9,8 +9,8 @@ use crate::domain::{
 };
 use crate::events::{DomainEvent, EventBus};
 use crate::ports::{
-    Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize, PtySpawner, RepoRepo,
-    SessionRepo, TelemetryCtx,
+    AgentAdapter, AgentCaller, Clock, LaunchCtx, OutputSink, ProjectRepo, PtyHandle, PtySize,
+    PtySpawner, RepoRepo, SessionRepo, TelemetryCtx, ToolGrant, ToolServer,
 };
 use crate::registry::AgentRegistry;
 use crate::services::{ActivityTracker, TelemetryService, session_repo};
@@ -26,6 +26,8 @@ pub struct SessionDeps {
     pub idle: Duration,
     pub telemetry: Arc<TelemetryService>,
     pub events: Arc<EventBus>,
+    /// Servidor de herramientas de Orchestator; None = sesiones sin herramientas.
+    pub tool_server: Option<Arc<dyn ToolServer>>,
 }
 
 /// Opciones de lanzamiento de una sesión.
@@ -159,6 +161,32 @@ impl SessionService {
         self.start_with(project_id, agent_id, opts, size, sink)
     }
 
+    /// Pide un token si el agente lo admite. Un fallo no impide lanzar: se sigue sin herramientas.
+    fn grant_tools(&self, agent: &dyn AgentAdapter, caller: AgentCaller) -> Option<ToolGrant> {
+        if !agent.supports_tools() {
+            return None;
+        }
+        let server = self.deps.tool_server.as_ref()?;
+        match server.grant(caller) {
+            Ok(grant) => Some(grant),
+            Err(e) => {
+                eprintln!("herramientas de Orchestator no disponibles: {e}");
+                None
+            }
+        }
+    }
+
+    /// Revoca el token de la sesión y deja que el agente limpie lo suyo.
+    fn release_tools(&self, agent: &dyn AgentAdapter, id: &SessionId) {
+        if !agent.supports_tools() {
+            return;
+        }
+        if let Some(server) = &self.deps.tool_server {
+            server.revoke(id);
+        }
+        agent.cleanup(*id);
+    }
+
     pub fn start_with(
         self: &Arc<Self>,
         project_id: &ProjectId,
@@ -231,7 +259,17 @@ impl SessionService {
         session.step_id = opts.step_id;
         session.repo_id = Some(repo.id);
         session.all_repos = all_repos;
-        let spec = agent.command(
+        let tools = self.grant_tools(
+            agent.as_ref(),
+            AgentCaller {
+                session_id: session.id,
+                project_id: project.id,
+                repo_id: Some(repo.id),
+                all_repos,
+                step_id: opts.step_id,
+            },
+        );
+        let spec = match agent.command(
             &project,
             &LaunchCtx {
                 session_id: session.id,
@@ -243,15 +281,25 @@ impl SessionService {
                 },
                 cwd: repo.path.clone(),
                 extra_dirs,
+                tools,
             },
-        )?;
+        ) {
+            Ok(spec) => spec,
+            Err(e) => {
+                self.release_tools(agent.as_ref(), &session.id);
+                return Err(e);
+            }
+        };
         let telemetry = agent.telemetry(&TelemetryCtx {
             session_id: session.id,
             cwd: repo.path.clone(),
         });
         let tracker = Arc::new(Mutex::new(ActivityTracker::new(self.deps.idle)));
         tracker.lock().unwrap().record(now);
-        self.deps.sessions.insert(&session)?;
+        if let Err(e) = self.deps.sessions.insert(&session) {
+            self.release_tools(agent.as_ref(), &session.id);
+            return Err(e);
+        }
 
         let tracking: Arc<dyn OutputSink> = Arc::new(TrackingSink {
             session_id: session.id,
@@ -289,6 +337,7 @@ impl SessionService {
             }
             Err(err) => {
                 drop(live);
+                self.release_tools(agent.as_ref(), &session.id);
                 let mut failed = session;
                 failed.ended_at = Some(now);
                 let _persist = self.persist.lock().unwrap();
@@ -402,6 +451,10 @@ impl SessionService {
     /// `SessionEnded`. Requiere que `entry` ya no esté en `live` y que no haya locks tomados.
     fn end(&self, entry: LiveSession, exit_code: Option<i32>) -> CoreResult<Session> {
         let id = entry.session.id;
+        // Primero se corta el acceso del agente a las herramientas.
+        if let Some(agent) = self.deps.agents.get(&entry.session.agent_id) {
+            self.release_tools(agent.as_ref(), &id);
+        }
         let result = self.finalize(entry, exit_code);
         if let Err(e) = self.deps.telemetry.finish(&id) {
             eprintln!("telemetría de la sesión {id}: {e}");
@@ -497,6 +550,8 @@ mod tests {
         tel: FakeTelemetry,
         log: EventLog,
         empty: Arc<Mutex<std::collections::HashSet<SessionId>>>,
+        tools: Arc<FakeToolServer>,
+        cleanups: Arc<Mutex<Vec<SessionId>>>,
     }
 
     const SIZE: PtySize = PtySize { cols: 80, rows: 24 };
@@ -532,6 +587,13 @@ mod tests {
         agents
             .register(Arc::new(StaticAgent::new("plain", "plain-agent")))
             .unwrap();
+        let cleanups: Arc<Mutex<Vec<SessionId>>> = Arc::default();
+        agents
+            .register(Arc::new(
+                StaticAgent::new("mcp", "mcp-agent").with_tools(cleanups.clone()),
+            ))
+            .unwrap();
+        let tools = Arc::new(FakeToolServer::default());
         let pty = Arc::new(FakePtySpawner::default());
         let repo = Arc::new(InMemorySessionRepo::default());
         let events = Arc::new(EventBus::new());
@@ -554,6 +616,7 @@ mod tests {
             idle: Duration::minutes(5),
             telemetry: telemetry.clone(),
             events,
+            tool_server: Some(tools.clone()),
         });
         Fx {
             svc,
@@ -570,6 +633,8 @@ mod tests {
             tel,
             log,
             empty,
+            tools,
+            cleanups,
         }
     }
 
@@ -577,6 +642,97 @@ mod tests {
         f.svc
             .start(&f.project.id, None, None, SIZE, f.sink.clone())
             .unwrap()
+    }
+
+    fn start_mcp(f: &Fx, opts: LaunchOptions) -> CoreResult<Session> {
+        f.svc
+            .start_with(&f.project.id, Some("mcp"), opts, SIZE, f.sink.clone())
+    }
+
+    #[test]
+    fn agents_with_tools_get_a_grant_that_is_released_on_close() {
+        let f = fx();
+        let s = start_mcp(&f, LaunchOptions::default()).unwrap();
+        assert_eq!(
+            f.tools.grants(),
+            vec![AgentCaller {
+                session_id: s.id,
+                project_id: f.project.id,
+                repo_id: Some(f.back.id),
+                all_repos: false,
+                step_id: None,
+            }]
+        );
+        let args = f.pty.last().spec.args;
+        let at = args.iter().position(|a| a == "--mcp").unwrap();
+        assert_eq!(args[at + 1], format!("tok-{}", s.id));
+        assert!(f.tools.revoked().is_empty());
+        f.svc.close(&s.id).unwrap();
+        assert_eq!(f.tools.revoked(), vec![s.id]);
+        assert_eq!(*f.cleanups.lock().unwrap(), vec![s.id]);
+    }
+
+    #[test]
+    fn agents_without_tools_get_nothing() {
+        let f = fx();
+        let s = start(&f);
+        assert!(f.tools.grants().is_empty());
+        assert!(!f.pty.last().spec.args.contains(&"--mcp".to_string()));
+        f.svc.close(&s.id).unwrap();
+        assert!(f.tools.revoked().is_empty());
+    }
+
+    #[test]
+    fn a_failed_spawn_or_an_exit_releases_the_grant() {
+        let f = fx();
+        f.pty.fail_next();
+        assert!(start_mcp(&f, LaunchOptions::default()).is_err());
+        let failed = f.tools.grants()[0].session_id;
+        assert_eq!(f.tools.revoked(), vec![failed]);
+        let s = start_mcp(&f, LaunchOptions::default()).unwrap();
+        f.pty.last().exit(Some(0));
+        assert_eq!(f.tools.revoked(), vec![failed, s.id]);
+        assert_eq!(f.cleanups.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_failed_grant_launches_without_tools() {
+        let f = fx();
+        f.tools.fail_next();
+        start_mcp(&f, LaunchOptions::default()).unwrap();
+        assert!(!f.pty.last().spec.args.contains(&"--mcp".to_string()));
+    }
+
+    #[test]
+    fn close_all_releases_every_grant() {
+        let f = fx();
+        let a = start_mcp(&f, LaunchOptions::default()).unwrap();
+        let b = start_mcp(&f, LaunchOptions::default()).unwrap();
+        f.svc.close_all();
+        let mut revoked: Vec<String> = f.tools.revoked().iter().map(|id| id.to_string()).collect();
+        let mut want = vec![a.id.to_string(), b.id.to_string()];
+        revoked.sort();
+        want.sort();
+        assert_eq!(revoked, want);
+    }
+
+    #[test]
+    fn a_step_without_repo_is_granted_with_all_repos() {
+        let f = fx();
+        let step = StepId::new();
+        let s = start_mcp(
+            &f,
+            LaunchOptions {
+                step_id: Some(step),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let g = &f.tools.grants()[0];
+        assert_eq!(
+            (g.session_id, g.step_id, g.all_repos),
+            (s.id, Some(step), true)
+        );
     }
 
     #[test]
@@ -819,6 +975,7 @@ mod tests {
             idle: Duration::minutes(5),
             telemetry: base.telemetry.clone(),
             events: Arc::new(EventBus::new()),
+            tool_server: None,
         });
         let s = svc
             .start(&base.project.id, None, None, SIZE, base.sink.clone())

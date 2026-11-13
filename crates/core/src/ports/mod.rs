@@ -1,17 +1,23 @@
 mod agent;
 mod clock;
+mod comments;
+mod docs;
 mod pricing;
 mod repos;
 mod steps;
 mod tasks;
 mod terminal;
+mod tool_server;
 mod vcs;
 
 pub use agent::*;
 pub use clock::*;
+pub use comments::*;
+pub use docs::*;
 pub use pricing::*;
 pub use repos::*;
 pub use steps::*;
 pub use tasks::*;
 pub use terminal::*;
+pub use tool_server::*;
 pub use vcs::*;

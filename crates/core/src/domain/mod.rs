@@ -1,4 +1,6 @@
+mod comments;
 mod dashboard;
+mod docs;
 mod git;
 mod ids;
 pub mod periods;
@@ -8,9 +10,12 @@ mod session;
 mod steps;
 mod tasks;
 mod tools;
+mod tracker;
 mod usage;
 
+pub use comments::*;
 pub use dashboard::*;
+pub use docs::*;
 pub use git::*;
 pub use ids::*;
 pub use project::*;
@@ -19,4 +24,5 @@ pub use session::*;
 pub use steps::*;
 pub use tasks::*;
 pub use tools::*;
+pub use tracker::*;
 pub use usage::*;

@@ -12,7 +12,7 @@ use crate::db::{Db, conv_err, storage};
 use crate::time::{from_ms, to_ms};
 
 const M_COLS: &str = "id, project_id, title, due, created_at";
-const T_COLS: &str = "id, project_id, milestone_id, title, body, status, assignee, position, created_at, done_at, repo_id";
+const T_COLS: &str = "id, project_id, milestone_id, title, body, status, assignee, position, created_at, done_at, repo_id, origin, created_by_session";
 
 pub struct SqliteMilestoneRepo {
     db: Arc<Db>,
@@ -34,7 +34,7 @@ impl SqliteTaskRepo {
     }
 }
 
-fn parse<T: std::str::FromStr>(idx: usize, s: String) -> rusqlite::Result<T>
+pub(crate) fn parse<T: std::str::FromStr>(idx: usize, s: String) -> rusqlite::Result<T>
 where
     T::Err: std::error::Error + Send + Sync + 'static,
 {
@@ -59,6 +59,7 @@ fn row_to_task(r: &Row<'_>) -> rusqlite::Result<Task> {
     let assignee: Option<String> = r.get(6)?;
     let done_at: Option<i64> = r.get(9)?;
     let repo: Option<String> = r.get(10)?;
+    let session: Option<String> = r.get(12)?;
     Ok(Task {
         id: parse(0, r.get(0)?)?,
         project_id: parse(1, r.get(1)?)?,
@@ -71,6 +72,8 @@ fn row_to_task(r: &Row<'_>) -> rusqlite::Result<Task> {
         created_at: from_ms(r.get(8)?),
         done_at: done_at.map(from_ms),
         repo_id: repo.map(|s| parse(10, s)).transpose()?,
+        origin: parse(11, r.get(11)?)?,
+        created_by_session: session.map(|s| parse(12, s)).transpose()?,
     })
 }
 
@@ -158,7 +161,7 @@ impl TaskRepo for SqliteTaskRepo {
             .conn()
             .execute(
                 &format!(
-                    "INSERT INTO tasks ({T_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+                    "INSERT INTO tasks ({T_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"
                 ),
                 params![
                     t.id.to_string(),
@@ -171,7 +174,9 @@ impl TaskRepo for SqliteTaskRepo {
                     t.position,
                     to_ms(t.created_at),
                     t.done_at.map(to_ms),
-                    t.repo_id.map(|id| id.to_string())
+                    t.repo_id.map(|id| id.to_string()),
+                    t.origin.as_str(),
+                    t.created_by_session.map(|s| s.to_string())
                 ],
             )
             .map_err(storage)?;
@@ -184,7 +189,7 @@ impl TaskRepo for SqliteTaskRepo {
             .conn()
             .execute(
                 "UPDATE tasks SET milestone_id = ?2, title = ?3, body = ?4, status = ?5, \
-                 assignee = ?6, position = ?7, done_at = ?8, repo_id = ?9 WHERE id = ?1",
+                 assignee = ?6, position = ?7, done_at = ?8, repo_id = ?9, origin = ?10,                  created_by_session = ?11 WHERE id = ?1",
                 params![
                     t.id.to_string(),
                     t.milestone_id.map(|m| m.to_string()),
@@ -194,7 +199,9 @@ impl TaskRepo for SqliteTaskRepo {
                     t.assignee.map(|a| a.as_str()),
                     t.position,
                     t.done_at.map(to_ms),
-                    t.repo_id.map(|id| id.to_string())
+                    t.repo_id.map(|id| id.to_string()),
+                    t.origin.as_str(),
+                    t.created_by_session.map(|s| s.to_string())
                 ],
             )
             .map_err(storage)?;

@@ -37,6 +37,10 @@ pub enum DomainEvent {
     StepsChanged {
         project_id: ProjectId,
     },
+    /// Se creó, cambió o borró un documento del proyecto.
+    DocsChanged {
+        project_id: ProjectId,
+    },
 }
 
 type Subscriber = Box<dyn Fn(&DomainEvent) + Send + Sync>;

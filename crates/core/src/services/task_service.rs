@@ -5,12 +5,12 @@ use chrono::NaiveDate;
 use serde::Deserialize;
 
 use crate::domain::{
-    Milestone, MilestoneId, MilestonePatch, MilestoneView, NewMilestone, NewTask, ProjectId,
-    ProjectTasks, Task, TaskDep, TaskId, TaskPatch, TaskStatus, TaskView, blockers, clean_title,
-    progress, would_cycle,
+    Author, Milestone, MilestoneId, MilestonePatch, MilestoneView, NewMilestone, NewTask,
+    ProjectId, ProjectTasks, SessionId, Task, TaskComment, TaskDep, TaskId, TaskOrigin, TaskPatch,
+    TaskStatus, TaskView, blockers, clean_title, progress, would_cycle,
 };
 use crate::events::{DomainEvent, EventBus};
-use crate::ports::{Clock, MilestoneRepo, ProjectRepo, RepoRepo, TaskRepo};
+use crate::ports::{Clock, CommentRepo, MilestoneRepo, ProjectRepo, RepoRepo, TaskRepo};
 use crate::services::check_assignable_repo;
 use crate::{CoreError, CoreResult};
 
@@ -18,6 +18,7 @@ pub struct TaskDeps {
     pub projects: Arc<dyn ProjectRepo>,
     pub milestones: Arc<dyn MilestoneRepo>,
     pub tasks: Arc<dyn TaskRepo>,
+    pub comments: Arc<dyn CommentRepo>,
     pub repos: Arc<dyn RepoRepo>,
     pub clock: Arc<dyn Clock>,
     pub events: Arc<EventBus>,
@@ -110,14 +111,49 @@ impl TaskService {
     }
 
     pub fn create_task(&self, input: NewTask) -> CoreResult<Task> {
+        self.create_task_from(input, TaskOrigin::Manual, None)
+    }
+
+    /// Como `create_task`, pero apunta de dónde sale (lo usa el tracker de agentes).
+    pub fn create_task_from(
+        &self,
+        input: NewTask,
+        origin: TaskOrigin,
+        session: Option<SessionId>,
+    ) -> CoreResult<Task> {
         self.ensure_project(&input.project_id)?;
         self.check_milestone(&input.project_id, input.milestone_id)?;
         check_assignable_repo(self.deps.repos.as_ref(), &input.project_id, input.repo_id)?;
         let pos = self.next_position(&input.project_id, input.milestone_id)?;
-        let t = Task::create(input, pos, self.deps.clock.now())?;
+        let mut t = Task::create(input, pos, self.deps.clock.now())?;
+        t.origin = origin;
+        t.created_by_session = session;
         self.deps.tasks.insert(&t)?;
         self.changed(t.project_id);
         Ok(t)
+    }
+
+    pub fn get_task(&self, id: &TaskId) -> CoreResult<Task> {
+        self.task(id)
+    }
+
+    pub fn add_comment(
+        &self,
+        task_id: &TaskId,
+        author: Author,
+        session_id: Option<SessionId>,
+        body: &str,
+    ) -> CoreResult<TaskComment> {
+        let t = self.task(task_id)?;
+        let c = TaskComment::create(t.id, author, session_id, body, self.deps.clock.now())?;
+        self.deps.comments.add(&c)?;
+        self.changed(t.project_id);
+        Ok(c)
+    }
+
+    pub fn comments(&self, task_id: &TaskId) -> CoreResult<Vec<TaskComment>> {
+        self.task(task_id)?;
+        self.deps.comments.list_for_task(task_id)
     }
 
     /// Cambia todo menos el estado. Si cambia de hito, va al final del nuevo.
@@ -255,6 +291,7 @@ impl TaskService {
         let milestones = self.deps.milestones.list_by_project(project_id)?;
         let tasks = self.deps.tasks.list_by_project(project_id)?;
         let deps = self.deps.tasks.deps_by_project(project_id)?;
+        let counts = self.deps.comments.counts_for_project(project_id)?;
 
         let mut depends: HashMap<TaskId, Vec<TaskId>> = HashMap::new();
         for d in &deps {
@@ -273,6 +310,7 @@ impl TaskService {
             .map(|t| TaskView {
                 depends_on: depends.get(&t.id).cloned().unwrap_or_default(),
                 blocked_by: blockers(t.id, &deps, &tasks),
+                comment_count: counts.get(&t.id).copied().unwrap_or(0),
                 task: t.clone(),
             })
             .collect();
@@ -325,6 +363,7 @@ mod tests {
             svc: TaskService::new(TaskDeps {
                 projects,
                 milestones: store.clone(),
+                comments: store.clone(),
                 tasks: store,
                 repos: repos.clone(),
                 clock: Arc::new(FakeClock::new(now)),
@@ -367,6 +406,74 @@ mod tests {
                 .filter(|e| matches!(e, DomainEvent::TasksChanged { .. }))
                 .count()
         }
+    }
+
+    #[test]
+    fn comments_are_validated_ordered_counted_and_publish_tasks_changed() {
+        let f = fx();
+        let a = f.task("a", None);
+        let before = f.changed();
+        f.svc
+            .add_comment(&a.id, Author::Human, None, "  primero  ")
+            .unwrap();
+        let sid = SessionId::new();
+        f.svc
+            .add_comment(&a.id, Author::Agent, Some(sid), "segundo")
+            .unwrap();
+        assert_eq!(f.changed(), before + 2);
+        let list = f.svc.comments(&a.id).unwrap();
+        let bodies: Vec<&str> = list.iter().map(|c| c.body.as_str()).collect();
+        assert_eq!(bodies, vec!["primero", "segundo"]);
+        assert_eq!(
+            (list[1].author, list[1].session_id),
+            (Author::Agent, Some(sid))
+        );
+        assert_eq!(
+            f.svc.add_comment(&a.id, Author::Human, None, "  "),
+            Err(CoreError::Validation(
+                "el comentario no puede estar vacío".into()
+            ))
+        );
+        assert!(matches!(
+            f.svc.add_comment(&TaskId::new(), Author::Human, None, "x"),
+            Err(CoreError::NotFound(_))
+        ));
+        assert!(matches!(
+            f.svc.comments(&TaskId::new()),
+            Err(CoreError::NotFound(_))
+        ));
+        let board = f.svc.project_tasks(&f.pid, Fx::today()).unwrap();
+        assert_eq!(board.tasks[0].comment_count, 2);
+    }
+
+    #[test]
+    fn create_task_from_records_origin_and_session() {
+        let f = fx();
+        let sid = SessionId::new();
+        let t = f
+            .svc
+            .create_task_from(
+                NewTask {
+                    project_id: f.pid,
+                    milestone_id: None,
+                    title: "de agente".into(),
+                    body: String::new(),
+                    repo_id: None,
+                },
+                TaskOrigin::Agent,
+                Some(sid),
+            )
+            .unwrap();
+        let stored = f.svc.get_task(&t.id).unwrap();
+        assert_eq!(
+            (stored.origin, stored.created_by_session),
+            (TaskOrigin::Agent, Some(sid))
+        );
+        assert_eq!(f.task("manual", None).origin, TaskOrigin::Manual);
+        assert!(matches!(
+            f.svc.get_task(&TaskId::new()),
+            Err(CoreError::NotFound(_))
+        ));
     }
 
     #[test]
